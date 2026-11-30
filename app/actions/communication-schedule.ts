@@ -65,6 +65,18 @@ export interface CreateScheduledCommunicationInput {
   randomWindow?: ScheduleRandomWindow;
 }
 
+export interface UpdateScheduledCommunicationInput {
+  jobId: string;
+  subject: string;
+  messageBody: string;
+  startDate: string;
+  endDate: string;
+  frequencyPerDay: number;
+  timeMode: ScheduleTimeMode;
+  specificTimes?: string[];
+  randomWindow?: ScheduleRandomWindow;
+}
+
 /**
  * 1. Create a new Scheduled Communication Job
  */
@@ -264,6 +276,139 @@ export async function updateScheduleStatusAction(
 }
 
 /**
+ * 3b. Edit an Existing Scheduled Communication Job (without interrupting other schedules or sent runs)
+ */
+export async function updateScheduledCommunicationAction(
+  input: UpdateScheduledCommunicationInput
+): Promise<{ success: boolean; error?: string; job?: ScheduledCommunicationJob }> {
+  const session = await auth();
+  if (!session?.user || (session.user as { role?: string }).role !== 'ADMIN') {
+    return { success: false, error: 'Unauthorized: Only Project Committee Admins can edit scheduled communications.' };
+  }
+
+  const trimmedSubject = input.subject.trim();
+  const trimmedBody = input.messageBody.trim();
+  if (!trimmedSubject) {
+    return { success: false, error: 'Email Subject is mandatory.' };
+  }
+  if (!trimmedBody) {
+    return { success: false, error: 'Email Message Body cannot be empty.' };
+  }
+
+  const validation = validateScheduleConfig({
+    startDate: input.startDate,
+    endDate: input.endDate,
+    frequencyPerDay: input.frequencyPerDay,
+    timeMode: input.timeMode,
+    specificTimes: input.specificTimes,
+    randomWindow: input.randomWindow,
+  });
+
+  if (!validation.valid || !validation.cleanConfig) {
+    return { success: false, error: validation.error || 'Invalid schedule configuration.' };
+  }
+
+  const norm = validation.cleanConfig;
+
+  try {
+    const setting = await prisma.setting.findUnique({
+      where: { key: SCHEDULED_COMMUNICATIONS_KEY },
+    });
+    const jobs: ScheduledCommunicationJob[] = Array.isArray(setting?.value)
+      ? (setting.value as unknown as ScheduledCommunicationJob[])
+      : [];
+
+    const idx = jobs.findIndex((j) => j.id === input.jobId);
+    if (idx === -1) {
+      return { success: false, error: 'Scheduled job not found.' };
+    }
+
+    const existingJob = jobs[idx];
+    if (existingJob.status === 'CANCELLED') {
+      return { success: false, error: 'Cancelled schedules cannot be edited.' };
+    }
+
+    const scheduleTimingChanged =
+      existingJob.startDate !== norm.startDate ||
+      existingJob.endDate !== norm.endDate ||
+      existingJob.frequencyPerDay !== norm.frequencyPerDay ||
+      existingJob.timeMode !== norm.timeMode ||
+      JSON.stringify(existingJob.specificTimes) !== JSON.stringify(norm.specificTimes) ||
+      JSON.stringify(existingJob.randomWindow) !== JSON.stringify(norm.randomWindow);
+
+    let updatedOccurrences = existingJob.occurrences;
+    if (scheduleTimingChanged) {
+      const sentOccs = existingJob.occurrences.filter((o) => o.status === 'SENT');
+      const sentTimestamps = new Set(sentOccs.map((o) => o.scheduledAt));
+      const regenerated = generateScheduleOccurrences(
+        norm.startDate,
+        norm.endDate,
+        norm.frequencyPerDay,
+        norm.timeMode,
+        norm.specificTimes,
+        norm.randomWindow
+      )
+        .filter((o) => !sentTimestamps.has(o.scheduledAt))
+        .map((o, i) => ({
+          ...o,
+          id: `occ-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+        }));
+
+      updatedOccurrences = [...sentOccs, ...regenerated];
+    }
+
+    const nextRun = calculateNextRun(updatedOccurrences);
+    const hasPending = updatedOccurrences.some((o) => o.status === 'PENDING');
+    const updatedJob: ScheduledCommunicationJob = {
+      ...existingJob,
+      subject: trimmedSubject,
+      messageBody: trimmedBody,
+      startDate: norm.startDate,
+      endDate: norm.endDate,
+      frequencyPerDay: norm.frequencyPerDay,
+      timeMode: norm.timeMode,
+      specificTimes: norm.specificTimes,
+      randomWindow: norm.randomWindow,
+      occurrences: updatedOccurrences,
+      totalOccurrencesCount: updatedOccurrences.length,
+      sentOccurrencesCount: updatedOccurrences.filter((o) => o.status === 'SENT').length,
+      nextRunAt: nextRun?.scheduledAt,
+      status:
+        existingJob.status === 'COMPLETED' && hasPending
+          ? 'ACTIVE'
+          : existingJob.status,
+    };
+
+    jobs[idx] = updatedJob;
+
+    await prisma.setting.update({
+      where: { key: SCHEDULED_COMMUNICATIONS_KEY },
+      data: { value: jobs as any },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: session.user.id!,
+        action: 'SCHEDULED_COMMUNICATION_UPDATED',
+        entity: 'Setting',
+        entityId: input.jobId,
+        payload: {
+          jobId: input.jobId,
+          subject: trimmedSubject,
+          scheduleTimingChanged,
+          totalOccurrences: updatedJob.totalOccurrencesCount,
+        },
+      },
+    });
+
+    revalidatePath('/admin/communication');
+    return { success: true, job: updatedJob };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+/**
  * 4. Delete a Scheduled Job
  */
 export async function deleteScheduledCommunicationAction(
@@ -316,9 +461,6 @@ async function dispatchEmailPayload(
         <p style="margin: 4px 0 0 0; font-size: 12px; opacity: 0.9;">Heritage Institute of Technology, Kolkata • Project Committee</p>
       </div>
       <div style="padding: 26px; background-color: #ffffff; border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 12px 12px;">
-        <div style="display: inline-block; background-color: #f0fdf4; color: #166534; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 12px; border: 1px solid #bbf7d0; margin-bottom: 12px;">
-          ${triggerNote}
-        </div>
         <h3 style="margin: 0 0 16px 0; color: #0f172a; font-size: 17px; font-weight: 700;">${job.subject}</h3>
         <div style="white-space: pre-wrap; font-size: 14px; color: #334155; margin-bottom: 24px;">${job.messageBody}</div>
         ${job.attachments && job.attachments.length > 0 ? `

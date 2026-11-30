@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Fragment, useState, useEffect } from 'react';
 import Papa from 'papaparse';
 import ExcelJS from 'exceljs';
 import { LatexText } from '@/components/latex-text';
@@ -674,12 +674,11 @@ export default function AdminConfirmedTopicsPage() {
                       <th className="px-6 py-3">Title &amp; Theme</th>
                       <th className="px-6 py-3">Type &amp; Source</th>
                       <th className="px-6 py-3">Supervisor</th>
-                      <th className="px-6 py-3">WK, WP, EA, PO &amp; SDG Tags</th>
                       <th className="px-6 py-3">Status</th>
                       <th className="px-6 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {topics.map((t) => {
                       const effectiveAttrs =
                         t.attributes && t.attributes.length > 0
@@ -695,177 +694,218 @@ export default function AdminConfirmedTopicsPage() {
                       const eaAttrs = effectiveAttrs.filter((a) => a.attribute.code.startsWith('EA') && a.level >= 1);
                       const poCodes = deriveMappedPoCodes(effectiveAttrs);
                       const isActive = t.status === 'CONFIRMED' || t.status === 'ALLOTTED';
+                      const hasAnyTags =
+                        wpAttrs.length > 0 ||
+                        wkAttrs.length > 0 ||
+                        eaAttrs.length > 0 ||
+                        poCodes.length > 0 ||
+                        t.sdgs.length > 0;
 
                       return (
-                        <tr key={t.id} className="hover:bg-slate-50/70 transition">
-                          <td className="px-6 py-4">
-                            <div className="font-mono font-bold text-xs text-blue-700">{t.code}</div>
-                            {isActive && (
-                              <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                ACTIVE
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-6 py-4 max-w-sm">
-                            <div className="font-semibold text-slate-900 line-clamp-1">{t.title}</div>
-                            {t.domain ? (
-                              <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                                Theme: {t.domain}
-                              </span>
-                            ) : (
-                              <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
-                                Theme: General ECE
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  t.category === 'Hardware'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : t.category === 'Software'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-purple-100 text-purple-800'
-                                }`}
-                              >
-                                {t.category}
-                              </span>
-                              <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 font-semibold">
-                                {t.source === 'UG_RESEARCH' ? 'UG Research' : t.source}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4">
-                            {(() => {
-                              const sup = t.proposer || t.groups?.[0]?.supervisor || null;
-                              return (
-                                <>
-                                  <div className="font-semibold text-slate-800">
-                                    {sup?.name || 'Department Committee'}
-                                  </div>
-                                  {sup?.email && (
-                                    <div className="text-[11px] text-slate-400">{sup.email}</div>
-                                  )}
-                                </>
-                              );
-                            })()}
-                          </td>
-                          <td className="px-6 py-4">
-                            <div className="flex flex-wrap gap-1 max-w-xs">
-                              {wpAttrs.map((a) => (
-                                <span
-                                  key={a.attribute.code}
-                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200"
-                                >
-                                  {a.attribute.code} (L{a.level})
-                                </span>
-                              ))}
-                              {wkAttrs.map((a) => (
-                                <span
-                                  key={a.attribute.code}
-                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200"
-                                >
-                                  {a.attribute.code} (L{a.level})
-                                </span>
-                              ))}
-                              {eaAttrs.map((a) => (
-                                <span
-                                  key={a.attribute.code}
-                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200"
-                                >
-                                  {a.attribute.code} (L{a.level})
-                                </span>
-                              ))}
-                              {poCodes.map((po) => (
-                                <span
-                                  key={po}
-                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                >
-                                  {po}
-                                </span>
-                              ))}
-                              {t.sdgs.map((s) => (
-                                <span
-                                  key={s.sdgId}
-                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
-                                >
-                                  SDG {s.sdgId}
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="px-6 py-4">
-                            <select
-                              value={t.status}
-                              onChange={(e) => handleStatusChange(t.id, e.target.value)}
-                              className="px-2 py-1 text-xs border border-slate-300 rounded font-semibold bg-white text-slate-700"
-                            >
-                              <option value="CONFIRMED">CONFIRMED (Active)</option>
-                              <option value="ALLOTTED">ALLOTTED (Active)</option>
-                              <option value="DRAFT">DRAFT</option>
-                              <option value="ARCHIVED">ARCHIVED (Completed)</option>
-                            </select>
-                          </td>
-                          <td className="px-6 py-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                        <Fragment key={t.id}>
+                          <tr className="hover:bg-slate-50/70 transition">
+                            <td className="px-6 pt-4 pb-2.5 align-top">
+                              <div className="font-mono font-bold text-xs text-blue-700">{t.code}</div>
                               {isActive && (
-                                <button
-                                  type="button"
-                                  disabled={togglingEditId === t.id}
-                                  onClick={async () => {
-                                    setTogglingEditId(t.id);
-                                    setError(null);
-                                    const res = await toggleTopicEditableByAdminAction(
-                                      t.id,
-                                      !t.editUnlockedByAdmin
-                                    );
-                                    if (res.error) {
-                                      setError(res.error);
-                                    } else {
-                                      setSuccessMsg(res.message || 'Edit permission updated.');
-                                      await loadTopics(page);
-                                      setTimeout(() => setSuccessMsg(null), 4000);
-                                    }
-                                    setTogglingEditId(null);
-                                  }}
-                                  className={`px-2.5 py-1 text-xs font-semibold rounded border transition disabled:opacity-50 ${
-                                    t.editUnlockedByAdmin
-                                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
-                                      : 'bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-800 border-slate-300'
+                                <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                  ACTIVE
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-6 pt-4 pb-2.5 max-w-sm align-top">
+                              <div className="font-semibold text-slate-900 line-clamp-1">{t.title}</div>
+                              {t.domain ? (
+                                <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                                  Theme: {t.domain}
+                                </span>
+                              ) : (
+                                <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
+                                  Theme: General ECE
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-6 pt-4 pb-2.5 align-top">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    t.category === 'Hardware'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : t.category === 'Software'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-purple-100 text-purple-800'
                                   }`}
-                                  title={
-                                    t.editUnlockedByAdmin
-                                      ? 'Editing is currently ENABLED for the supervisor. Click to lock.'
-                                      : 'Confirmed project is locked. Click to allow supervisor to edit.'
-                                  }
                                 >
-                                  {togglingEditId === t.id
-                                    ? 'Updating...'
-                                    : t.editUnlockedByAdmin
-                                    ? '✓ Editable (ON)'
-                                    : '🔒 Editable'}
-                                </button>
-                              )}
-                              {t.status !== 'ARCHIVED' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCompleteProject(t.id, t.code)}
-                                  className="px-2.5 py-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded transition"
-                                  title="Deactivate & Archive as Completed after 8th Semester"
-                                >
-                                  Deactivate / Archive
-                                </button>
-                              )}
-                              <button
-                                onClick={() => setViewingTopic(t)}
-                                className="px-2.5 py-1 text-xs font-semibold text-blue-600 hover:text-blue-800 border border-slate-200 rounded bg-white hover:bg-slate-50 transition"
+                                  {t.category}
+                                </span>
+                                <span className="px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 font-semibold">
+                                  {t.source === 'UG_RESEARCH' ? 'UG Research' : t.source}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-6 pt-4 pb-2.5 align-top">
+                              {(() => {
+                                const sup = t.proposer || t.groups?.[0]?.supervisor || null;
+                                return (
+                                  <>
+                                    <div className="font-semibold text-slate-800">
+                                      {sup?.name || 'Department Committee'}
+                                    </div>
+                                    {sup?.email && (
+                                      <div className="text-[11px] text-slate-400">{sup.email}</div>
+                                    )}
+                                  </>
+                                );
+                              })()}
+                            </td>
+                            <td className="px-6 pt-4 pb-2.5 align-top">
+                              <select
+                                value={t.status}
+                                onChange={(e) => handleStatusChange(t.id, e.target.value)}
+                                className="px-2 py-1 text-xs border border-slate-300 rounded font-semibold bg-white text-slate-700"
                               >
-                                Details
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
+                                <option value="CONFIRMED">CONFIRMED (Active)</option>
+                                <option value="ALLOTTED">ALLOTTED (Active)</option>
+                                <option value="DRAFT">DRAFT</option>
+                                <option value="ARCHIVED">ARCHIVED (Completed)</option>
+                              </select>
+                            </td>
+                            <td className="px-6 pt-4 pb-2.5 text-right align-top">
+                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                {isActive && (
+                                  <button
+                                    type="button"
+                                    disabled={togglingEditId === t.id}
+                                    onClick={async () => {
+                                      setTogglingEditId(t.id);
+                                      setError(null);
+                                      const res = await toggleTopicEditableByAdminAction(
+                                        t.id,
+                                        !t.editUnlockedByAdmin
+                                      );
+                                      if (res.error) {
+                                        setError(res.error);
+                                      } else {
+                                        setSuccessMsg(res.message || 'Edit permission updated.');
+                                        await loadTopics(page);
+                                        setTimeout(() => setSuccessMsg(null), 4000);
+                                      }
+                                      setTogglingEditId(null);
+                                    }}
+                                    className={`px-2.5 py-1 text-xs font-semibold rounded border transition disabled:opacity-50 ${
+                                      t.editUnlockedByAdmin
+                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
+                                        : 'bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-800 border-slate-300'
+                                    }`}
+                                    title={
+                                      t.editUnlockedByAdmin
+                                        ? 'Editing is currently ENABLED for the supervisor. Click to lock.'
+                                        : 'Confirmed project is locked. Click to allow supervisor to edit.'
+                                    }
+                                  >
+                                    {togglingEditId === t.id
+                                      ? 'Updating...'
+                                      : t.editUnlockedByAdmin
+                                      ? '✓ Editable (ON)'
+                                      : '🔒 Editable'}
+                                  </button>
+                                )}
+                                {t.status !== 'ARCHIVED' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCompleteProject(t.id, t.code)}
+                                    className="px-2.5 py-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded transition"
+                                    title="Deactivate & Archive as Completed after 8th Semester"
+                                  >
+                                    Deactivate / Archive
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => setViewingTopic(t)}
+                                  className="px-2.5 py-1 text-xs font-semibold text-blue-600 hover:text-blue-800 border border-slate-200 rounded bg-white hover:bg-slate-50 transition"
+                                >
+                                  Details
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                          <tr className="bg-slate-50/40 border-b border-slate-200">
+                            <td colSpan={6} className="px-6 pt-0 pb-3.5">
+                              {hasAnyTags ? (
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-slate-100">
+                                  {wpAttrs.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 mr-0.5">WP:</span>
+                                      {wpAttrs.map((a) => (
+                                        <span
+                                          key={a.attribute.code}
+                                          className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                                        >
+                                          {a.attribute.code} (L{a.level})
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {wkAttrs.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 mr-0.5">WK:</span>
+                                      {wkAttrs.map((a) => (
+                                        <span
+                                          key={a.attribute.code}
+                                          className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200"
+                                        >
+                                          {a.attribute.code} (L{a.level})
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {eaAttrs.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700 mr-0.5">EA:</span>
+                                      {eaAttrs.map((a) => (
+                                        <span
+                                          key={a.attribute.code}
+                                          className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200"
+                                        >
+                                          {a.attribute.code} (L{a.level})
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {poCodes.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 mr-0.5">PO:</span>
+                                      {poCodes.map((po) => (
+                                        <span
+                                          key={po}
+                                          className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                        >
+                                          {po}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {t.sdgs.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 mr-0.5">SDG:</span>
+                                      {t.sdgs.map((s) => (
+                                        <span
+                                          key={s.sdgId}
+                                          className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                        >
+                                          SDG {s.sdgId}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400 italic">
+                                  No WK, WP, EA, PO, or SDG tags mapped.
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        </Fragment>
                       );
                     })}
                   </tbody>

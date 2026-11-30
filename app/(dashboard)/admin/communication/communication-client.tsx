@@ -23,6 +23,7 @@ import {
   getScheduledCommunicationsAction,
   createScheduledCommunicationAction,
   updateScheduleStatusAction,
+  updateScheduledCommunicationAction,
   deleteScheduledCommunicationAction,
   triggerScheduledEmailImmediateAction,
   processDueScheduledCommunicationsAction,
@@ -45,6 +46,17 @@ export default function CommunicationClient() {
   const [isProcessingDue, setIsProcessingDue] = useState(false);
   const [actionScheduleId, setActionScheduleId] = useState<string | null>(null);
   const [expandedScheduleId, setExpandedScheduleId] = useState<string | null>(null);
+  const [editingJob, setEditingJob] = useState<ScheduledCommunicationJob | null>(null);
+  const [editSubject, setEditSubject] = useState('');
+  const [editMessageBody, setEditMessageBody] = useState('');
+  const [editStartDate, setEditStartDate] = useState('');
+  const [editEndDate, setEditEndDate] = useState('');
+  const [editFrequencyPerDay, setEditFrequencyPerDay] = useState(1);
+  const [editTimeMode, setEditTimeMode] = useState<'SPECIFIC' | 'RANDOM_WINDOW'>('SPECIFIC');
+  const [editSpecificTimes, setEditSpecificTimes] = useState<string[]>(['09:00']);
+  const [editRandomWindowStart, setEditRandomWindowStart] = useState('09:00');
+  const [editRandomWindowEnd, setEditRandomWindowEnd] = useState('17:00');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Delivery Mode and Schedule Configuration
   const [deliveryMode, setDeliveryMode] = useState<'NOW' | 'SCHEDULE'>('NOW');
@@ -279,6 +291,55 @@ export default function CommunicationClient() {
       setSuccessMsg(`Schedule marked as ${nextStatus}.`);
       loadSchedules();
     }
+  }
+
+  function openEditScheduleModal(job: ScheduledCommunicationJob) {
+    setError(null);
+    setEditingJob(job);
+    setEditSubject(job.subject);
+    setEditMessageBody(job.messageBody);
+    setEditStartDate(job.startDate);
+    setEditEndDate(job.endDate);
+    setEditFrequencyPerDay(job.frequencyPerDay || 1);
+    setEditTimeMode(job.timeMode);
+    setEditSpecificTimes(
+      job.specificTimes && job.specificTimes.length > 0 ? job.specificTimes : ['09:00']
+    );
+    setEditRandomWindowStart(job.randomWindow?.startTime || '09:00');
+    setEditRandomWindowEnd(job.randomWindow?.endTime || '17:00');
+  }
+
+  async function handleSaveScheduleEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingJob) return;
+    setSavingEdit(true);
+    setError(null);
+    setSuccessMsg(null);
+
+    const res = await updateScheduledCommunicationAction({
+      jobId: editingJob.id,
+      subject: editSubject,
+      messageBody: editMessageBody,
+      startDate: editStartDate,
+      endDate: editEndDate,
+      frequencyPerDay: editFrequencyPerDay,
+      timeMode: editTimeMode,
+      specificTimes: editTimeMode === 'SPECIFIC' ? editSpecificTimes : undefined,
+      randomWindow:
+        editTimeMode === 'RANDOM_WINDOW'
+          ? { startTime: editRandomWindowStart, endTime: editRandomWindowEnd }
+          : undefined,
+    });
+
+    setSavingEdit(false);
+    if (!res.success) {
+      setError(res.error || 'Failed to update scheduled email.');
+      return;
+    }
+
+    setEditingJob(null);
+    setSuccessMsg('Scheduled email updated without interrupting existing schedules.');
+    loadSchedules();
   }
 
   async function handleDeleteSchedule(jobId: string) {
@@ -2489,7 +2550,20 @@ export default function CommunicationClient() {
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {/* Edit Button */}
+                        {job.status !== 'CANCELLED' && (
+                          <button
+                            type="button"
+                            disabled={actionScheduleId === job.id}
+                            onClick={() => openEditScheduleModal(job)}
+                            className="px-3 py-1 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition"
+                            title="Edit subject, message, or schedule without interrupting other campaigns"
+                          >
+                            ✎ Edit
+                          </button>
+                        )}
+
                         {/* Pause / Resume Button */}
                         {(job.status === 'ACTIVE' || job.status === 'PAUSED') && (
                           <button
@@ -2782,6 +2856,195 @@ export default function CommunicationClient() {
           </table>
         </div>
       </div>
+      )}
+
+      {/* Edit Scheduled Mail Modal */}
+      {editingJob && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Edit Scheduled Email
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Update subject, message, or schedule timing. Already-sent occurrences and other scheduled campaigns remain uninterrupted.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingJob(null)}
+                className="text-slate-400 hover:text-slate-600 text-lg font-bold px-2"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveScheduleEdit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Subject
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editSubject}
+                  onChange={(e) => setEditSubject(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1985A1]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Message Body
+                </label>
+                <textarea
+                  rows={5}
+                  required
+                  value={editMessageBody}
+                  onChange={(e) => setEditMessageBody(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1985A1]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Start Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={editStartDate}
+                    onChange={(e) => setEditStartDate(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    End Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={editEndDate}
+                    onChange={(e) => setEditEndDate(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Frequency / Day
+                  </label>
+                  <select
+                    value={editFrequencyPerDay}
+                    onChange={(e) => {
+                      const nextFreq = Number(e.target.value);
+                      setEditFrequencyPerDay(nextFreq);
+                      setEditSpecificTimes((prev) => {
+                        const copy = [...prev];
+                        while (copy.length < nextFreq) copy.push('09:00');
+                        return copy.slice(0, nextFreq);
+                      });
+                    }}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white"
+                  >
+                    {[1, 2, 3, 4].map((n) => (
+                      <option key={n} value={n}>
+                        {n} {n === 1 ? 'time/day' : 'times/day'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div className="flex items-center gap-4 text-xs font-semibold text-slate-700">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      checked={editTimeMode === 'SPECIFIC'}
+                      onChange={() => setEditTimeMode('SPECIFIC')}
+                    />
+                    Specific Times
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      checked={editTimeMode === 'RANDOM_WINDOW'}
+                      onChange={() => setEditTimeMode('RANDOM_WINDOW')}
+                    />
+                    Random Time Window
+                  </label>
+                </div>
+
+                {editTimeMode === 'SPECIFIC' ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {Array.from({ length: editFrequencyPerDay }, (_, idx) => (
+                      <div key={idx} className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-500 font-semibold">
+                          Slot {idx + 1}:
+                        </span>
+                        <input
+                          type="time"
+                          value={editSpecificTimes[idx] || '09:00'}
+                          onChange={(e) => {
+                            const next = [...editSpecificTimes];
+                            next[idx] = e.target.value;
+                            setEditSpecificTimes(next);
+                          }}
+                          className="px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 pt-1 text-xs">
+                    <div>
+                      <span className="text-slate-500 mr-1">From:</span>
+                      <input
+                        type="time"
+                        value={editRandomWindowStart}
+                        onChange={(e) => setEditRandomWindowStart(e.target.value)}
+                        className="px-2 py-1 border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-slate-500 mr-1">To:</span>
+                      <input
+                        type="time"
+                        value={editRandomWindowEnd}
+                        onChange={(e) => setEditRandomWindowEnd(e.target.value)}
+                        className="px-2 py-1 border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingJob(null)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#1985A1] hover:bg-[#146E85] rounded-xl shadow-sm transition disabled:opacity-50"
+                >
+                  {savingEdit ? 'Saving Changes...' : 'Save Schedule Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );
