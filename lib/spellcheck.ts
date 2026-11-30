@@ -383,9 +383,31 @@ function maskLatexRegions(text: string): string {
 }
 
 /**
- * Scans text for common spelling mistakes while ignoring LaTeX math blocks.
+ * Extracts unique alphabetic candidate words (excluding LaTeX math and ALL-CAPS acronyms).
  */
-export function findSpellingIssues(text: string): SpellIssue[] {
+export function extractCandidateWords(text: string): string[] {
+  if (!text || !text.trim()) return [];
+  const masked = maskLatexRegions(text);
+  const words = new Set<string>();
+  const wordRegex = /\b[A-Za-z]{2,}\b/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = wordRegex.exec(masked)) !== null) {
+    const word = match[0];
+    if (word === word.toUpperCase()) continue;
+    words.add(word);
+  }
+  return Array.from(words);
+}
+
+/**
+ * Scans text for spelling mistakes while ignoring LaTeX math blocks.
+ * Combines instant common-typo rules with optional full-dictionary results.
+ */
+export function findSpellingIssues(
+  text: string,
+  extraMisspelled?: Record<string, string | null>
+): SpellIssue[] {
   if (!text || !text.trim()) return [];
 
   const masked = maskLatexRegions(text);
@@ -400,11 +422,22 @@ export function findSpellingIssues(text: string): SpellIssue[] {
       continue;
     }
     const lower = word.toLowerCase();
-    const fix = COMMON_TYPOS[lower];
-    if (fix && fix !== lower) {
+    const typoFix = COMMON_TYPOS[lower];
+    if (typoFix && typoFix !== lower) {
       issues.push({
         word,
-        suggestion: preserveCase(word, fix),
+        suggestion: preserveCase(word, typoFix),
+        index: match.index,
+        length: word.length,
+      });
+      continue;
+    }
+
+    if (extraMisspelled && Object.prototype.hasOwnProperty.call(extraMisspelled, word)) {
+      const dictSuggestion = extraMisspelled[word];
+      issues.push({
+        word,
+        suggestion: dictSuggestion ? preserveCase(word, dictSuggestion) : word,
         index: match.index,
         length: word.length,
       });
@@ -428,8 +461,13 @@ export function applySpellFix(text: string, issue: SpellIssue): string {
 /**
  * Applies all detected spelling fixes from right to left so offsets stay valid.
  */
-export function applyAllSpellFixes(text: string): string {
-  const issues = findSpellingIssues(text);
+export function applyAllSpellFixes(
+  text: string,
+  extraMisspelled?: Record<string, string | null>
+): string {
+  const issues = findSpellingIssues(text, extraMisspelled).filter(
+    (issue) => issue.suggestion !== issue.word
+  );
   let next = text;
   for (let i = issues.length - 1; i >= 0; i--) {
     next = applySpellFix(next, issues[i]);

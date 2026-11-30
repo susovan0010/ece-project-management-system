@@ -5,6 +5,9 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: '4mb',
     },
+    outputFileTracingIncludes: {
+      '/api/spellcheck': ['./node_modules/dictionary-en/**/*'],
+    },
   },
 };
 

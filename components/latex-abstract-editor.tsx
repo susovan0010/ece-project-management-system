@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { hasClosedLatexEquations } from '@/lib/latex-parser';
 import { LatexText } from '@/components/latex-text';
-import { SpellCheckBar } from '@/components/spell-check-bar';
+import { SpellcheckTextarea } from '@/components/spellcheck-textarea';
 
 interface LatexAbstractEditorProps {
   value: string;
@@ -129,30 +129,18 @@ export function LatexAbstractEditor({
         </div>
       </div>
 
-      {/* Textarea Editor */}
+      {/* Textarea Editor with MS Word-style Red Wavy Underlines */}
       {showEditor && (
-        <>
-          <textarea
-            ref={textareaRef}
-            rows={rows}
-            value={value}
-            disabled={disabled}
-            spellCheck={true}
-            lang="en"
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder}
-            className={`w-full p-3 text-sm border rounded-lg focus:ring-2 focus:ring-blue-500 leading-relaxed font-sans ${
-              isOverWordLimit
-                ? 'border-red-400 focus:border-red-500 bg-red-50/20 text-red-900'
-                : 'border-slate-300 text-slate-900'
-            }`}
-          />
-          <SpellCheckBar
-            text={value}
-            onApplyFix={onChange}
-            label="Abstract Spell Check"
-          />
-        </>
+        <SpellcheckTextarea
+          ref={textareaRef}
+          rows={rows}
+          value={value}
+          disabled={disabled}
+          isError={isOverWordLimit}
+          onChange={onChange}
+          placeholder={placeholder}
+          spellLabel="Abstract Spell Check"
+        />
       )}
 
       {/* Automatic Live KaTeX Preview (appears automatically once a $...$ or $$...$$ equation is closed) */}
