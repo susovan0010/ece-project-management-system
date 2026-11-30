@@ -39,7 +39,7 @@ export const SpellcheckTextarea = forwardRef<
 ) {
   const localRef = useRef<HTMLTextAreaElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
-  const { issues, extraMisspelled } = useSpellcheck(value);
+  const { issues, grammarIssues, extraMisspelled } = useSpellcheck(value);
 
   const setRefs = (el: HTMLTextAreaElement | null) => {
     localRef.current = el;
@@ -59,24 +59,45 @@ export const SpellcheckTextarea = forwardRef<
 
   const highlightedNodes = useMemo(() => {
     if (!value) return null;
-    if (issues.length === 0) return value;
+    if (issues.length === 0 && grammarIssues.length === 0) return value;
+
+    type UnderlineSpan = { index: number; length: number; kind: 'spelling' | 'grammar' };
+    const spans: UnderlineSpan[] = issues.map((i) => ({
+      index: i.index,
+      length: i.length,
+      kind: 'spelling',
+    }));
+
+    for (const g of grammarIssues) {
+      const gEnd = g.index + g.length;
+      const overlapsSpelling = spans.some(
+        (s) => g.index < s.index + s.length && gEnd > s.index
+      );
+      if (!overlapsSpelling) {
+        spans.push({ index: g.index, length: g.length, kind: 'grammar' });
+      }
+    }
+
+    spans.sort((a, b) => a.index - b.index);
 
     const nodes: React.ReactNode[] = [];
     let cursor = 0;
 
-    issues.forEach((issue, idx) => {
-      if (issue.index > cursor) {
-        nodes.push(value.slice(cursor, issue.index));
+    spans.forEach((span, idx) => {
+      if (span.index > cursor) {
+        nodes.push(value.slice(cursor, span.index));
       }
       nodes.push(
         <mark
-          key={`${issue.index}-${idx}`}
-          className="bg-transparent text-transparent underline decoration-wavy decoration-red-500 decoration-[1.5px] underline-offset-[3px]"
+          key={`${span.kind}-${span.index}-${idx}`}
+          className={`bg-transparent text-transparent underline decoration-wavy decoration-[1.5px] underline-offset-[3px] ${
+            span.kind === 'spelling' ? 'decoration-red-500' : 'decoration-blue-600'
+          }`}
         >
-          {value.slice(issue.index, issue.index + issue.length)}
+          {value.slice(span.index, span.index + span.length)}
         </mark>
       );
-      cursor = issue.index + issue.length;
+      cursor = span.index + span.length;
     });
 
     if (cursor < value.length) {
@@ -89,7 +110,7 @@ export const SpellcheckTextarea = forwardRef<
     }
 
     return nodes;
-  }, [value, issues]);
+  }, [value, issues, grammarIssues]);
 
   return (
     <div>
@@ -135,6 +156,7 @@ export const SpellcheckTextarea = forwardRef<
         onApplyFix={onChange}
         label={spellLabel}
         issuesOverride={issues}
+        grammarIssuesOverride={grammarIssues}
         extraMisspelled={extraMisspelled}
       />
     </div>

@@ -6,6 +6,7 @@ import {
   findSpellingIssues,
   SpellIssue,
 } from '@/lib/spellcheck';
+import { findGrammarIssues, GrammarIssue } from '@/lib/grammar-check';
 
 // Module-level cache:
 // undefined = valid word, string = top suggestion, null = misspelled without suggestion
@@ -13,6 +14,7 @@ const clientDictCache = new Map<string, string | null | undefined>();
 
 export function useSpellcheck(text: string): {
   issues: SpellIssue[];
+  grammarIssues: GrammarIssue[];
   extraMisspelled: Record<string, string | null>;
 } {
   const [cacheVersion, setCacheVersion] = useState(0);
@@ -75,5 +77,7 @@ export function useSpellcheck(text: string): {
     [text, extraMisspelled]
   );
 
-  return { issues, extraMisspelled };
+  const grammarIssues = useMemo(() => findGrammarIssues(text), [text]);
+
+  return { issues, grammarIssues, extraMisspelled };
 }
