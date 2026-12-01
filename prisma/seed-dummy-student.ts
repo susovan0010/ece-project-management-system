@@ -7,7 +7,7 @@ export async function seedDummyStudent() {
   console.log('Seeding dummy student and project allocation for development...');
 
   // 1. Ensure Batch exists
-  const batchId = '2023-2027';
+  const batchId = '2026-2028';
   const batch = await prisma.batch.upsert({
     where: { id: batchId },
     update: { active: true },

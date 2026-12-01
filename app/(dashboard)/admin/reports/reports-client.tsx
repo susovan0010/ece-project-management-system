@@ -27,7 +27,7 @@ interface ReportsClientProps {
 export function ReportsClient({ initialOptions }: ReportsClientProps) {
   const [reportMode, setReportMode] = useState<'GROUP' | 'OVERALL'>('GROUP');
   const [selectedBatch, setSelectedBatch] = useState<string>(
-    initialOptions.batches[0]?.id || '2023-2027'
+    initialOptions.batches[0]?.id || '2026-2028'
   );
   const [selectedSemester, setSelectedSemester] = useState<number>(7);
 

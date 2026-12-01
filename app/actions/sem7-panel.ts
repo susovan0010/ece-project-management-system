@@ -50,7 +50,7 @@ export async function getSem7PanelOverviewAction(
     });
 
     const activeBatch = batches.find((b) => b.active) || batches[0];
-    const targetBatchId = requestedBatchId || activeBatch?.id || '2023-2027';
+    const targetBatchId = requestedBatchId || activeBatch?.id || '2026-2028';
 
     const [groupsRaw, facultyRaw, mtechSetting, panelsSetting] = await Promise.all([
       prisma.group.findMany({

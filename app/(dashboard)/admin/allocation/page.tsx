@@ -257,7 +257,7 @@ export default function AdminAllocationPage() {
         };
 
         const grpVal = findField(['group', 'grp', 'groupno', 'team']);
-        const batchVal = findField(['batch', 'session', 'batchid']) || '2023-2027';
+        const batchVal = findField(['batch', 'session', 'batchid']) || projectInvitation?.batchId || '2026-2028';
         const topicVal = findField(['topic', 'topiccode', 'projectcode', 'code']);
         const supVal = findField(['supervisor', 'faculty', 'guide', 'supervisoremail']);
         
@@ -356,9 +356,9 @@ export default function AdminAllocationPage() {
   // Sample CSV generator for admin convenience
   function handleDownloadTemplate() {
     const sample = `Group Number,Batch ID,Topic Code,Supervisor Email,College Roll,University Roll,Student Name,Student Email,Student Phone
-1,2023-2027,SIH26001,soumyo.chatterjee@heritageit.edu,12623001001,12623001001U,Arijit Sen,arijit.sen@gmail.com,+919876543210
-1,2023-2027,SIH26001,soumyo.chatterjee@heritageit.edu,12623001002,12623001002U,Priyanka Ghosh,priyanka.g@gmail.com,+919876543211
-2,2023-2027,UGR-002,arindam.ray@heritageit.edu,12623001003,12623001003U,Debayan Das,debayan.das@gmail.com,+919876543212`;
+1,2026-2028,SIH26001,soumyo.chatterjee@heritageit.edu,12623001001,12623001001U,Arijit Sen,arijit.sen@gmail.com,+919876543210
+1,2026-2028,SIH26001,soumyo.chatterjee@heritageit.edu,12623001002,12623001002U,Priyanka Ghosh,priyanka.g@gmail.com,+919876543211
+2,2026-2028,UGR-002,arindam.ray@heritageit.edu,12623001003,12623001003U,Debayan Das,debayan.das@gmail.com,+919876543212`;
 
     const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -478,7 +478,7 @@ export default function AdminAllocationPage() {
         <div className="p-4 bg-white border border-slate-200 rounded-xl shadow-sm">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Batches</span>
           <div className="text-2xl font-bold text-emerald-600 mt-1">{summary.totalBatches}</div>
-          <span className="text-[11px] text-slate-400">e.g. 2023-2027</span>
+          <span className="text-[11px] text-slate-400">e.g. 2026-2028</span>
         </div>
       </div>
 

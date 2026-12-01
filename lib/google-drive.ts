@@ -80,7 +80,7 @@ function doPost(e) {
     var rootFolders = DriveApp.getFoldersByName(rootFolderName);
     var rootFolder = rootFolders.hasNext() ? rootFolders.next() : DriveApp.createFolder(rootFolderName);
 
-    // 2. Get or Create Group Subfolder (e.g. Batch_2023-2027_Group_1)
+    // 2. Get or Create Group Subfolder (e.g. Batch_2026-2028_Group_1)
     var targetFolder = rootFolder;
     if (data.subFolder) {
       var subFolders = rootFolder.getFoldersByName(data.subFolder);

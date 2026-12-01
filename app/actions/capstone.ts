@@ -1914,7 +1914,7 @@ export async function getArchivedProjectsAction(): Promise<{
         forumAttachmentsArchivedCount: summary?.forumAttachmentsArchivedCount ?? 0,
       });
 
-      // Extract year from batch ID e.g. "2023-2027" -> 2027
+      // Extract year from batch ID e.g. "2026-2028" -> 2028
       let graduatingYear = new Date().getFullYear();
       if (b.id.includes('-')) {
         const parts = b.id.split('-');

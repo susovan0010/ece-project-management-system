@@ -60,7 +60,7 @@ export async function getAdminReportOptionsAction(): Promise<{
         batches:
           batches.length > 0
             ? batches.map((b) => ({ id: b.id, name: `Batch ${b.id}` }))
-            : [{ id: '2023-2027', name: 'Batch 2023-2027' }],
+            : [{ id: '2026-2028', name: 'Batch 2026-2028' }],
         semesters: [6, 7, 8],
         groups: groups.map((g) => ({
           id: g.id,
