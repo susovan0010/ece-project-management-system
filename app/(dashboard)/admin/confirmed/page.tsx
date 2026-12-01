@@ -60,6 +60,7 @@ export default function AdminConfirmedTopicsPage() {
   const [category, setCategory] = useState('ALL');
   const [source, setSource] = useState('ALL');
   const [status, setStatus] = useState('ACTIVE');
+  const [sortBy, setSortBy] = useState<'TOPIC' | 'SUPERVISOR'>('TOPIC');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -80,6 +81,7 @@ export default function AdminConfirmedTopicsPage() {
         category,
         source,
         status,
+        sortBy,
         page: currentPage,
         pageSize: 20,
       }),
@@ -133,7 +135,7 @@ export default function AdminConfirmedTopicsPage() {
       loadTopics(1);
     }, 250);
     return () => clearTimeout(handler);
-  }, [query, category, source, status]);
+  }, [query, category, source, status, sortBy]);
 
   // Status toggle handler
   async function handleStatusChange(topicId: string, newStatus: any) {
@@ -298,7 +300,7 @@ export default function AdminConfirmedTopicsPage() {
   async function handlePrintCatalogue() {
     setExporting('pdf');
     setError(null);
-    const res = await exportStudentTopicsDataAction();
+    const res = await exportStudentTopicsDataAction(sortBy);
     if (res.error || !res.rows) {
       setError(res.error || 'Failed to generate print catalogue');
       setExporting(null);
@@ -312,24 +314,47 @@ export default function AdminConfirmedTopicsPage() {
       return;
     }
 
+    const batchLabel = res.batchId || '2026-2028';
+    const supervisorPalette = [
+      { border: '#2563eb', bg: '#eff6ff', text: '#1e40af' },
+      { border: '#0d9488', bg: '#f0fdfa', text: '#115e59' },
+      { border: '#7c3aed', bg: '#f5f3ff', text: '#5b21b6' },
+      { border: '#d97706', bg: '#fffbeb', text: '#92400e' },
+      { border: '#db2777', bg: '#fdf2f8', text: '#9d174d' },
+      { border: '#059669', bg: '#ecfdf5', text: '#065f46' },
+      { border: '#4f46e5', bg: '#eef2ff', text: '#3730a3' },
+      { border: '#dc2626', bg: '#fef2f2', text: '#991b1b' },
+    ];
+    const supervisorColorMap = new Map<string, (typeof supervisorPalette)[number]>();
+    let paletteIdx = 0;
+    for (const r of res.rows) {
+      const supKey = (r.supervisor || 'Department Committee').trim();
+      if (!supervisorColorMap.has(supKey)) {
+        supervisorColorMap.set(supKey, supervisorPalette[paletteIdx % supervisorPalette.length]);
+        paletteIdx++;
+      }
+    }
+
     const htmlContent = `
       <!DOCTYPE html>
       <html>
         <head>
-          <title>HITK ECE Capstone Project Catalogue (${new Date().getFullYear()})</title>
+          <title>HITK ECE Capstone Project Catalogue (${batchLabel})</title>
           <style>
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
             body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 30px; color: #1e293b; line-height: 1.4; font-size: 12px; }
             .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 15px; margin-bottom: 20px; }
             .header h1 { margin: 0; font-size: 18px; color: #0f172a; text-transform: uppercase; }
             .header h2 { margin: 4px 0 0; font-size: 14px; color: #3b82f6; }
-            .header p { margin: 4px 0 0; font-size: 11px; color: #64748b; }
+            .header p { margin: 4px 0 0; font-size: 11px; color: #64748b; font-weight: 600; }
             .legend { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; border-radius: 6px; font-size: 10px; margin-bottom: 20px; display: flex; justify-content: space-around; }
-            .topic-card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin-bottom: 12px; page-break-inside: avoid; }
+            .topic-card { border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; page-break-inside: avoid; background: #ffffff; }
             .topic-card-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
             .code { font-weight: bold; font-family: monospace; color: #1d4ed8; font-size: 13px; }
             .category { font-weight: bold; font-size: 10px; padding: 2px 6px; border-radius: 4px; background: #e2e8f0; }
             .title { font-weight: bold; font-size: 13px; margin: 0 0 6px; color: #0f172a; }
-            .meta { font-size: 10.5px; color: #475569; margin-bottom: 6px; }
+            .meta { font-size: 10.5px; color: #475569; margin-bottom: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+            .supervisor-pill { display: inline-block; padding: 2px 8px; border-radius: 5px; font-weight: 700; font-size: 10.5px; }
             .desc { font-size: 11px; color: #334155; text-align: justify; margin: 6px 0; }
             .tags { font-size: 10px; font-weight: bold; color: #4338ca; }
             @media print {
@@ -345,7 +370,7 @@ export default function AdminConfirmedTopicsPage() {
           <div class="header">
             <h1>Heritage Institute of Technology, Kolkata</h1>
             <h2>Department of Electronics and Communication Engineering</h2>
-            <p>Official Approved Capstone Project Topic Catalogue — B.Tech ECE (${new Date().getFullYear()})</p>
+            <p>Official Approved Capstone Project Topic Catalogue — B.Tech ECE (${batchLabel})</p>
           </div>
           <div class="legend">
             <div><strong>Total Topics:</strong> ${res.rows.length}</div>
@@ -353,17 +378,21 @@ export default function AdminConfirmedTopicsPage() {
             <div><strong>UN SDGs:</strong> Targets 1 through 17 Addressed</div>
           </div>
           ${res.rows
-            .map(
-              (r) => `
-            <div class="topic-card">
+            .map((r) => {
+              const supKey = (r.supervisor || 'Department Committee').trim();
+              const supColor = supervisorColorMap.get(supKey) || supervisorPalette[0];
+              return `
+            <div class="topic-card" style="border: 2px solid ${supColor.border}; border-left: 6px solid ${supColor.border};">
               <div class="topic-card-header">
                 <span class="code">${r.code}</span>
                 <span class="category">${r.category} | ${r.source}</span>
               </div>
               <h3 class="title">${r.title}</h3>
               <div class="meta">
-                <strong>Assigned Supervisor:</strong> ${r.supervisor} &nbsp;|&nbsp;
-                <strong>Domain:</strong> ${r.domain}
+                <span><strong>Assigned Supervisor:</strong></span>
+                <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1.5px solid ${supColor.border};">${r.supervisor}</span>
+                <span>|</span>
+                <span><strong>Domain:</strong> ${r.domain}</span>
               </div>
               <p class="desc">${r.description}</p>
               <div class="tags">
@@ -371,8 +400,8 @@ export default function AdminConfirmedTopicsPage() {
                 <span><strong>SDG Alignment:</strong> ${r.sdgs}</span>
               </div>
             </div>
-          `
-            )
+          `;
+            })
             .join('')}
         </body>
       </html>
@@ -646,19 +675,33 @@ export default function AdminConfirmedTopicsPage() {
 
           {/* Confirmed Topics Table */}
           <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
+            <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 bg-slate-50">
               <div>
                 <h2 className="font-semibold text-slate-900">Approved Topic Ledger ({totalCount})</h2>
                 <p className="text-xs text-slate-500">
                   Active topics confirmed by supervisors are visible here and in each supervisor&apos;s portfolio.
                 </p>
               </div>
-              <button
-                onClick={() => loadTopics()}
-                className="text-xs text-slate-600 hover:text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg bg-white"
-              >
-                Refresh Ledger
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 py-1">
+                  <span className="text-[11px] font-semibold text-slate-500">Sort By:</span>
+                  <select
+                    aria-label="Sort Approved Topic Ledger"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as 'TOPIC' | 'SUPERVISOR')}
+                    className="text-xs font-semibold text-slate-800 bg-transparent focus:outline-none"
+                  >
+                    <option value="TOPIC">Topic-wise (Code)</option>
+                    <option value="SUPERVISOR">Supervisor-wise</option>
+                  </select>
+                </div>
+                <button
+                  onClick={() => loadTopics()}
+                  className="text-xs text-slate-600 hover:text-slate-900 border border-slate-300 px-3 py-1.5 rounded-lg bg-white"
+                >
+                  Refresh Ledger
+                </button>
+              </div>
             </div>
 
             {loading ? (

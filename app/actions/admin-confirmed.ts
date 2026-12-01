@@ -11,6 +11,10 @@ import {
   purgeFinallyDeletedTopics,
   readAllFinallyDeletedTopicIds,
 } from '@/app/actions/project-lifecycle';
+import {
+  readProjectInvitationState,
+  DEFAULT_INVITATION_BATCH_ID,
+} from '@/lib/project-invitation';
 
 // ----------------------------------------------------
 // 1. Get Confirmed Topics for Admin Ledger
@@ -21,6 +25,7 @@ export async function getAdminConfirmedTopicsAction(params?: {
   source?: string;
   theme?: string;
   status?: string;
+  sortBy?: 'TOPIC' | 'SUPERVISOR';
   page?: number;
   pageSize?: number;
 }) {
@@ -35,6 +40,7 @@ export async function getAdminConfirmedTopicsAction(params?: {
     source = 'ALL',
     theme = 'ALL',
     status = 'CONFIRMED',
+    sortBy = 'TOPIC',
     page = 1,
     pageSize = 20,
   } = params || {};
@@ -92,7 +98,10 @@ export async function getAdminConfirmedTopicsAction(params?: {
         where,
         skip,
         take,
-        orderBy: { code: 'asc' },
+        orderBy:
+          sortBy === 'SUPERVISOR'
+            ? [{ proposer: { name: 'asc' } }, { code: 'asc' }]
+            : { code: 'asc' },
         include: {
           proposer: {
             select: { id: true, name: true, email: true },
@@ -176,19 +185,42 @@ export async function updateTopicStatusAction(topicId: string, newStatus: TopicS
 // ----------------------------------------------------
 // 3. Export Student-Facing Topics Payload Action (Sanitized)
 // ----------------------------------------------------
-export async function exportStudentTopicsDataAction() {
+export async function exportStudentTopicsDataAction(
+  sortBy: 'TOPIC' | 'SUPERVISOR' = 'TOPIC'
+) {
   const session = await auth();
   if (!session?.user || (session.user as { role?: string }).role !== 'ADMIN') {
     return { error: 'Unauthorized: Only Project Committee Admins can generate catalog exports.' };
   }
 
   try {
+    // Determine active batch number for the catalogue header
+    let batchId = DEFAULT_INVITATION_BATCH_ID;
+    try {
+      const invState = await readProjectInvitationState();
+      if (invState.batchId) {
+        batchId = invState.batchId;
+      } else {
+        const activeBatch = await prisma.batch.findFirst({
+          where: { active: true },
+          orderBy: { id: 'desc' },
+          select: { id: true },
+        });
+        if (activeBatch?.id) batchId = activeBatch.id;
+      }
+    } catch {
+      // Fallback to default batch ID if settings/batch lookup is unavailable
+    }
+
     // Only export CONFIRMED or ALLOTTED topics for student catalogue
     const topics = await prisma.topic.findMany({
       where: {
         status: { in: [TopicStatus.CONFIRMED, TopicStatus.ALLOTTED] },
       },
-      orderBy: { code: 'asc' },
+      orderBy:
+        sortBy === 'SUPERVISOR'
+          ? [{ proposer: { name: 'asc' } }, { code: 'asc' }]
+          : { code: 'asc' },
       include: {
         proposer: {
           select: { name: true, email: true },
@@ -239,7 +271,7 @@ export async function exportStudentTopicsDataAction() {
       };
     });
 
-    return { rows: sanitizedRows, count: sanitizedRows.length };
+    return { rows: sanitizedRows, count: sanitizedRows.length, batchId };
   } catch (err) {
     return { error: `Failed to generate export data: ${(err as Error).message}` };
   }
