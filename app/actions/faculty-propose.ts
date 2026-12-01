@@ -643,7 +643,7 @@ export async function saveFacultyTopicProposalAction(formData: z.input<typeof Sa
               ? TopicStatus.ALLOTTED
               : TopicStatus.CONFIRMED
             : existing.status;
-        const shouldRelockAfterConfirm = status === 'CONFIRMED';
+        const shouldRelockAfterConfirm = status === 'CONFIRMED' || isEditingOwnConfirmed;
         const updated = await tx.topic.update({
           where: { id: existing.id },
           data: {

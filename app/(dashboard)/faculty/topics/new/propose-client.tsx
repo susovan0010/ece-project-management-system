@@ -76,6 +76,7 @@ export default function ProposeTopicClient() {
   >({});
   const [aiEvaluating, setAiEvaluating] = useState(false);
   const [hasFreshAiTagging, setHasFreshAiTagging] = useState(false);
+  const [loadedTopicStatus, setLoadedTopicStatus] = useState<string | null>(null);
 
   // SDG state: { [sdgId]: { target?: string, reason?: string } }
   const [selectedSdgs, setSelectedSdgs] = useState<
@@ -184,6 +185,7 @@ export default function ProposeTopicClient() {
           setTitle(t.title);
           setSubtitle((t as any).subtitle || '');
           setTopicSource(t.source);
+          setLoadedTopicStatus(t.status || null);
 
           // Rule: SIH projects have locked titles; UG Research projects have editable titles
           if (t.source === 'SIH') {
@@ -1721,17 +1723,23 @@ export default function ProposeTopicClient() {
                 }
                 className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
-                {submitting ? 'Submitting Proposal...' : 'Submit & Confirm Proposal'}
+                {submitting
+                  ? 'Submitting Proposal...'
+                  : loadedTopicStatus === 'CONFIRMED' || loadedTopicStatus === 'ALLOTTED'
+                  ? 'Save Changes & Confirm'
+                  : 'Submit & Confirm Proposal'}
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleSave('DRAFT')}
-                disabled={submitting || isOverWordLimit}
-                className="w-full py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition disabled:opacity-50"
-              >
-                Save to Topic Bank (Draft)
-              </button>
+              {loadedTopicStatus !== 'CONFIRMED' && loadedTopicStatus !== 'ALLOTTED' && (
+                <button
+                  type="button"
+                  onClick={() => handleSave('DRAFT')}
+                  disabled={submitting || isOverWordLimit}
+                  className="w-full py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition disabled:opacity-50"
+                >
+                  Save to Topic Bank (Draft)
+                </button>
+              )}
             </div>
               );
             })()}
