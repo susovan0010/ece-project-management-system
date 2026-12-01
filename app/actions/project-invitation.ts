@@ -27,7 +27,10 @@ export async function getProjectInvitationStatusAction(): Promise<{
 }
 
 // Only ADMIN can open / close the "Invite Project from Supervisors" window.
-export async function toggleProjectInvitationAction(enabled: boolean): Promise<{
+export async function toggleProjectInvitationAction(
+  enabled: boolean,
+  batchId?: string
+): Promise<{
   success: boolean;
   state?: ProjectInvitationState;
   error?: string;
@@ -44,12 +47,53 @@ export async function toggleProjectInvitationAction(enabled: boolean): Promise<{
   try {
     const updatedAt = new Date().toISOString();
     const updatedByName = user.name || 'Admin';
+    const cleanBatchInput = (batchId ?? '').trim();
+
+    if (enabled && !cleanBatchInput) {
+      return {
+        success: false,
+        error: 'Batch / Session number is required when inviting project proposals (e.g. 2026-2028).',
+      };
+    }
+
+    if (enabled && (cleanBatchInput.length < 3 || cleanBatchInput.length > 32)) {
+      return {
+        success: false,
+        error: 'Batch / Session number must be between 3 and 32 characters (e.g. 2026-2028).',
+      };
+    }
+
+    const previousState = await readProjectInvitationState();
+    const savedBatchId = enabled ? cleanBatchInput : previousState.batchId;
+
+    if (enabled && savedBatchId) {
+      await prisma.batch.upsert({
+        where: { id: savedBatchId },
+        create: { id: savedBatchId, active: true },
+        update: { active: true },
+      });
+    }
+
     await prisma.setting.upsert({
       where: { key: PROJECT_INVITATION_SETTING_KEY },
-      update: { value: { enabled, updatedAt, updatedById: user.id, updatedByName } },
+      update: {
+        value: {
+          enabled,
+          batchId: savedBatchId,
+          updatedAt,
+          updatedById: user.id,
+          updatedByName,
+        },
+      },
       create: {
         key: PROJECT_INVITATION_SETTING_KEY,
-        value: { enabled, updatedAt, updatedById: user.id, updatedByName },
+        value: {
+          enabled,
+          batchId: savedBatchId,
+          updatedAt,
+          updatedById: user.id,
+          updatedByName,
+        },
       },
     });
 
@@ -59,16 +103,21 @@ export async function toggleProjectInvitationAction(enabled: boolean): Promise<{
         action: enabled ? 'OPEN_SUPERVISOR_PROJECT_INVITATION' : 'CLOSE_SUPERVISOR_PROJECT_INVITATION',
         entity: 'Setting',
         entityId: PROJECT_INVITATION_SETTING_KEY,
-        payload: { enabled },
+        payload: { enabled, batchId: savedBatchId },
       },
     });
 
     revalidatePath('/admin/allocation');
+    revalidatePath('/admin/confirmed');
+    revalidatePath('/admin/sem7-panel');
     revalidatePath('/faculty/topics');
     revalidatePath('/faculty/topics/new');
     revalidatePath('/faculty/my-topics');
 
-    return { success: true, state: { enabled, updatedAt, updatedByName } };
+    return {
+      success: true,
+      state: { enabled, batchId: savedBatchId, updatedAt, updatedByName },
+    };
   } catch (err) {
     return { success: false, error: (err as Error).message };
   }

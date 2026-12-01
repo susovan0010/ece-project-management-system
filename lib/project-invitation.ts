@@ -7,12 +7,14 @@
 import { prisma } from '@/lib/prisma';
 
 export const PROJECT_INVITATION_SETTING_KEY = 'INVITE_PROJECTS_FROM_SUPERVISORS';
+export const DEFAULT_INVITATION_BATCH_ID = '2026-2028';
 
 export const PROJECT_INVITATION_CLOSED_MESSAGE =
   "Project confirmation is currently closed. The Project Committee Admin has not enabled 'Invite Project from Supervisors'. You can still add, edit and save projects to the Topic Bank as drafts.";
 
 export interface ProjectInvitationState {
   enabled: boolean;
+  batchId: string | null;
   updatedAt: string | null;
   updatedByName: string | null;
 }
@@ -23,11 +25,21 @@ export async function readProjectInvitationState(): Promise<ProjectInvitationSta
   });
   const value = (setting?.value ?? {}) as {
     enabled?: boolean;
+    batchId?: string | null;
     updatedAt?: string;
     updatedByName?: string;
   };
+  const enabled = value.enabled === true;
+  const batchId =
+    typeof value.batchId === 'string' && value.batchId.trim().length > 0
+      ? value.batchId.trim()
+      : enabled
+      ? DEFAULT_INVITATION_BATCH_ID
+      : null;
+
   return {
-    enabled: value.enabled === true,
+    enabled,
+    batchId,
     updatedAt: value.updatedAt ?? null,
     updatedByName: value.updatedByName ?? null,
   };

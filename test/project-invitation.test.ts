@@ -48,17 +48,41 @@ describe('Supervisor Project Invitation Window (Admin/Student Allocation -> Facu
     expect(upsertSpy).not.toHaveBeenCalled();
   });
 
-  it('allows ADMIN to open and close the invitation window and logs to AuditLog', async () => {
+  it('rejects opening invitation without a batch number', async () => {
     vi.mocked(auth).mockResolvedValue({
       user: { id: 'admin-1', role: 'ADMIN', name: 'Committee Chair' },
     } as any);
 
+    const res = await toggleProjectInvitationAction(true, '   ');
+    expect(res.success).toBe(false);
+    expect(res.error).toContain('Batch / Session number is required');
+  });
+
+  it('allows ADMIN to open (with batchId) and close the invitation window and logs to AuditLog', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', role: 'ADMIN', name: 'Committee Chair' },
+    } as any);
+
+    vi.spyOn(prisma.setting, 'findUnique').mockResolvedValue({
+      key: PROJECT_INVITATION_SETTING_KEY,
+      value: { enabled: true, batchId: '2026-2028' },
+    } as any);
+    const batchUpsertSpy = vi.spyOn(prisma.batch, 'upsert').mockResolvedValue({
+      id: '2026-2028',
+      active: true,
+    } as any);
     const upsertSpy = vi.spyOn(prisma.setting, 'upsert').mockResolvedValue({} as any);
     const auditSpy = vi.spyOn(prisma.auditLog, 'create').mockResolvedValue({} as any);
 
-    const openRes = await toggleProjectInvitationAction(true);
+    const openRes = await toggleProjectInvitationAction(true, '2026-2028');
     expect(openRes.success).toBe(true);
     expect(openRes.state?.enabled).toBe(true);
+    expect(openRes.state?.batchId).toBe('2026-2028');
+    expect(batchUpsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: '2026-2028' },
+      })
+    );
     expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { key: PROJECT_INVITATION_SETTING_KEY },
@@ -75,6 +99,7 @@ describe('Supervisor Project Invitation Window (Admin/Student Allocation -> Facu
     const closeRes = await toggleProjectInvitationAction(false);
     expect(closeRes.success).toBe(true);
     expect(closeRes.state?.enabled).toBe(false);
+    expect(closeRes.state?.batchId).toBe('2026-2028');
     expect(auditSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

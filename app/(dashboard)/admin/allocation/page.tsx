@@ -31,6 +31,8 @@ import type { ProjectInvitationState } from '@/lib/project-invitation';
 export default function AdminAllocationPage() {
   const [projectInvitation, setProjectInvitation] = useState<ProjectInvitationState | null>(null);
   const [togglingInvitation, setTogglingInvitation] = useState(false);
+  const [showInviteBatchModal, setShowInviteBatchModal] = useState(false);
+  const [inviteBatchInput, setInviteBatchInput] = useState('2026-2028');
 
   useEffect(() => {
     getProjectInvitationStatusAction().then((res) => {
@@ -39,26 +41,55 @@ export default function AdminAllocationPage() {
   }, []);
 
   async function handleToggleProjectInvitation() {
-    const next = !(projectInvitation?.enabled ?? false);
-    const msg = next
-      ? 'Open "Invite Project from Supervisors"?\n\nFaculty supervisors will be able to use "Confirm as Active" to offer their projects to students.'
-      : 'Close "Invite Project from Supervisors"?\n\nFaculty will no longer be able to "Confirm as Active". They can still add and edit projects in the Topic Bank as drafts.';
+    const isCurrentlyOpen = projectInvitation?.enabled ?? false;
+    if (!isCurrentlyOpen) {
+      // Prompt admin to enter batch number before opening invitation.
+      // Default to '2026-2028' when no batch has been set yet; otherwise require explicit entry for the new batch.
+      setInviteBatchInput(projectInvitation?.batchId ? '' : '2026-2028');
+      setShowInviteBatchModal(true);
+      return;
+    }
+
+    const batchLabel = projectInvitation?.batchId ? ` for Batch ${projectInvitation.batchId}` : '';
+    const msg = `Close "Invite Project from Supervisors"${batchLabel}?\n\nFaculty will no longer be able to "Confirm as Active". They can still add and edit projects in the Topic Bank as drafts.`;
     if (!window.confirm(msg)) return;
+
     setTogglingInvitation(true);
     setError(null);
     setSuccessMsg(null);
-    const res = await toggleProjectInvitationAction(next);
+    const res = await toggleProjectInvitationAction(false);
     setTogglingInvitation(false);
     if (!res.success || !res.state) {
       setError(res.error || 'Failed to update supervisor project invitation.');
       return;
     }
     setProjectInvitation(res.state);
+    setSuccessMsg('Project invitation closed. "Confirm as Active" is now disabled for supervisors.');
+  }
+
+  async function handleConfirmOpenInvitation(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanBatch = inviteBatchInput.trim();
+    if (!cleanBatch) {
+      setError('Please enter a Batch / Session number (e.g. 2026-2028).');
+      return;
+    }
+
+    setTogglingInvitation(true);
+    setError(null);
+    setSuccessMsg(null);
+    const res = await toggleProjectInvitationAction(true, cleanBatch);
+    setTogglingInvitation(false);
+    if (!res.success || !res.state) {
+      setError(res.error || 'Failed to open supervisor project invitation.');
+      return;
+    }
+    setShowInviteBatchModal(false);
+    setProjectInvitation(res.state);
     setSuccessMsg(
-      next
-        ? 'Project invitation opened. Supervisors can now confirm their projects as Active.'
-        : 'Project invitation closed. "Confirm as Active" is now disabled for supervisors.'
+      `Project invitation opened for Batch ${res.state.batchId || cleanBatch}. Supervisors can now confirm their projects as Active.`
     );
+    await loadSummary(selectedBatch);
   }
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [fileName, setFileName] = useState('');
@@ -394,11 +425,16 @@ export default function AdminAllocationPage() {
             >
               {projectInvitation === null ? 'Loading…' : projectInvitation.enabled ? 'Open' : 'Closed'}
             </span>
+            {projectInvitation?.batchId && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#eef8fa] text-[#1985A1] border border-[#1985A1]/30 font-mono">
+                Batch: {projectInvitation.batchId}
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-600 max-w-2xl">
             {projectInvitation?.enabled
-              ? 'Supervisors can now offer projects to students using "Confirm as Active".'
-              : 'Supervisors can add and edit projects in the Topic Bank, but "Confirm as Active" stays disabled until you open the invitation.'}
+              ? `Supervisors can now offer projects to students using "Confirm as Active" for Batch ${projectInvitation.batchId || '2026-2028'}.`
+              : 'Supervisors can add and edit projects in the Topic Bank, but "Confirm as Active" stays disabled until you open the invitation for a batch.'}
           </p>
           {projectInvitation?.updatedAt && (
             <p className="text-[10px] text-slate-400">
@@ -1105,6 +1141,77 @@ export default function AdminAllocationPage() {
           </table>
         </div>
       </div>
+
+      {/* Prompt Batch / Session Number Modal when Opening Proposal Invitation */}
+      {showInviteBatchModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="invite-batch-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 id="invite-batch-modal-title" className="text-base font-bold text-slate-900">
+                  Invite Project Proposals — Batch / Session
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Enter the batch or academic session number for which faculty proposals are being invited.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInviteBatchModal(false)}
+                className="text-slate-400 hover:text-slate-600 text-lg font-bold px-2"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmOpenInvitation} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="invite-batch-id-input"
+                  className="block text-xs font-bold text-slate-700 mb-1"
+                >
+                  Batch / Session Number <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="invite-batch-id-input"
+                  type="text"
+                  required
+                  autoFocus
+                  value={inviteBatchInput}
+                  onChange={(e) => setInviteBatchInput(e.target.value)}
+                  placeholder="e.g. 2026-2028"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1985A1] text-slate-900"
+                />
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Example: <span className="font-mono font-semibold text-slate-700">2026-2028</span>. This batch will be registered and activated for supervisor proposals.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowInviteBatchModal(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={togglingInvitation || !inviteBatchInput.trim()}
+                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition disabled:opacity-50"
+                >
+                  {togglingInvitation ? 'Opening...' : 'Open Invitation for Batch'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
