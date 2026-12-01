@@ -119,6 +119,7 @@ export async function claimAndConfirmBankTopicAction(topicId: string) {
       data: {
         proposerId: user.id,
         status: nextStatus,
+        editUnlockedByAdmin: false,
       },
     });
 

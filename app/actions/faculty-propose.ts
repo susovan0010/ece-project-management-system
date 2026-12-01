@@ -637,7 +637,13 @@ export async function saveFacultyTopicProposalAction(formData: z.input<typeof Sa
       }
 
       const topic = await prisma.$transaction(async (tx) => {
-        const nextStatus = status === 'CONFIRMED' ? TopicStatus.CONFIRMED : existing.status;
+        const nextStatus =
+          status === 'CONFIRMED'
+            ? existing.status === TopicStatus.ALLOTTED
+              ? TopicStatus.ALLOTTED
+              : TopicStatus.CONFIRMED
+            : existing.status;
+        const shouldRelockAfterConfirm = status === 'CONFIRMED';
         const updated = await tx.topic.update({
           where: { id: existing.id },
           data: {
@@ -649,6 +655,7 @@ export async function saveFacultyTopicProposalAction(formData: z.input<typeof Sa
             description: description.trim(),
             tags,
             status: nextStatus,
+            ...(shouldRelockAfterConfirm ? { editUnlockedByAdmin: false } : {}),
             isIndustryCollaborative: Boolean(isIndustryCollaborative),
             industryName: isIndustryCollaborative ? industryName?.trim() || null : null,
             industryDetails: isIndustryCollaborative ? industryDetails?.trim() || null : null,

@@ -530,15 +530,16 @@ describe('Faculty Proposal: Project Editing, SIH Title Lock & Mandatory Abstract
     } as any);
     vi.spyOn(prisma.user, 'findUnique').mockResolvedValue({ preferredAiProvider: null } as any);
     vi.spyOn(prisma.aiProvider, 'findMany').mockResolvedValue([]);
+    const topicUpdateSpy = vi.fn().mockResolvedValue({
+      id: 'fac-topic-1',
+      code: 'FAC-2026-001',
+      title: 'Modified Title',
+      status: 'CONFIRMED',
+    });
     vi.spyOn(prisma, '$transaction').mockImplementation(async (cb: any) => {
       return cb({
         topic: {
-          update: vi.fn().mockResolvedValue({
-            id: 'fac-topic-1',
-            code: 'FAC-2026-001',
-            title: 'Modified Title',
-            status: 'CONFIRMED',
-          }),
+          update: topicUpdateSpy,
         },
         topicAttribute: { deleteMany: vi.fn(), create: vi.fn() },
         topicSdg: { deleteMany: vi.fn(), create: vi.fn() },
@@ -561,6 +562,13 @@ describe('Faculty Proposal: Project Editing, SIH Title Lock & Mandatory Abstract
 
     expect(unlockedRes.success).toBe(true);
     expect(unlockedRes.updated).toBe(true);
+    expect(topicUpdateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          editUnlockedByAdmin: false,
+        }),
+      })
+    );
   });
 
   it('prevents another supervisor from submitting or claiming a UG Research or Faculty project already confirmed by one supervisor', async () => {
