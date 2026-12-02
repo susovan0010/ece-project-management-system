@@ -108,14 +108,23 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
   const [isPosting, setIsPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
 
+  // Committee / Private Channel Filters
+  const [committeeFilter, setCommitteeFilter] = useState<'ALL' | 'PRIVATE' | 'BROADCAST'>('ALL');
+  const [selectedFacultyFilterId, setSelectedFacultyFilterId] = useState<string>('');
+
   function handleOpenNewPostModal() {
     setNewPostTitle('');
     setNewPostContent('');
     setNewPostAttachments([]);
     setPostError(null);
     if (isCommittee) {
-      setNewPostTargetScope('BROADCAST_ALL');
-      setSelectedSupervisorIds([]);
+      if (data.currentUserRole === 'ADMIN' && selectedFacultyFilterId) {
+        setNewPostTargetScope('SELECTED_SUPERVISORS');
+        setSelectedSupervisorIds([selectedFacultyFilterId]);
+      } else {
+        setNewPostTargetScope('BROADCAST_ALL');
+        setSelectedSupervisorIds([]);
+      }
     } else {
       setNewPostTargetScope('SINGLE_GROUP');
     }
@@ -335,9 +344,9 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
             }`}
           >
-            <span>🏛️ Admin Committee Discussion</span>
+            <span>🔒 Private Admin Channel</span>
             <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${isCommittee ? 'bg-indigo-500 text-white' : 'bg-slate-300 text-slate-700'}`}>
-              Faculty &amp; Admin
+              Faculty ↔ Admin
             </span>
           </button>
         </div>
@@ -351,16 +360,16 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
               {isCommittee ? (
                 <>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/40">
-                    🏛️ Committee Channel
+                    🔒 Private Admin Channel
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/25 text-emerald-300 border border-emerald-400/30">
-                    Faculty &amp; Admin Hub
+                    Faculty ↔ Admin Hub
                   </span>
                 </>
-              ) : (
+              ) : data.group ? (
                 <>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-500/30 text-blue-200 border border-blue-400/40 font-mono">
-                    Batch {data.group?.batchId} • Group #{data.group?.number}
+                    Batch {data.group.batchId} • Group #{data.group.number}
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/25 text-emerald-300 border border-emerald-400/30">
                     Group Forum
@@ -373,6 +382,10 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
                     <span>🏆 Badges &amp; Marks</span>
                   </button>
                 </>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/25 text-amber-200 border border-amber-400/40">
+                  👥 No Groups Assigned Yet
+                </span>
               )}
 
               {/* Google Drive Storage Modal Trigger */}
@@ -396,10 +409,12 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
 
             <h1 className="text-xl font-bold tracking-tight text-white mt-1">
               {isCommittee
-                ? 'Supervisor & Project Committee Discussion Forum'
+                ? 'Supervisor & Project Committee Private Channel'
                 : data.group?.topic?.title
                 ? `${data.group.topic.title}`
-                : 'Capstone Project Discussion Forum'}
+                : data.group
+                ? 'Capstone Project Discussion Forum'
+                : 'My Supervised Groups Forum'}
             </h1>
 
             {data.group?.topic?.code && (
@@ -408,8 +423,10 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
 
             <p className="text-xs text-blue-200 max-w-2xl leading-relaxed">
               {isCommittee
-                ? 'Official two-way communication channel between Faculty Supervisors and Project Committee Administrators. Deliberate academic issues, project approvals, schedules, and policy directives.'
-                : `Collaborative technical forum for Group #${data.group?.number} and Supervisor ${data.group?.supervisor.name}. Share queries, progress updates, documentation, and peer answers.`}
+                ? 'Confidential two-way channel between Faculty Supervisors (with or without assigned groups) and Project Committee Admins. Supervisors can message Admins privately, and Admins can message specific faculty or broadcast circulars.'
+                : data.group
+                ? `Collaborative technical forum for Group #${data.group.number} and Supervisor ${data.group.supervisor.name}. Share queries, progress updates, documentation, and peer answers.`
+                : 'You do not have any allotted project groups assigned yet. Use the Private Admin Channel tab to communicate directly with the Project Committee Admins.'}
             </p>
           </div>
 
@@ -429,16 +446,26 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
               </select>
             )}
 
-            <button
-              type="button"
-              onClick={handleOpenNewPostModal}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-950/40 transition"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              <span>{isCommittee ? 'New Committee Topic' : 'Start Discussion'}</span>
-            </button>
+            {(isCommittee || data.group) && (
+              <button
+                type="button"
+                onClick={handleOpenNewPostModal}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-950/40 transition"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                </svg>
+                <span>
+                  {isCommittee
+                    ? data.currentUserRole === 'ADMIN'
+                      ? selectedFacultyFilterId
+                        ? 'Message Selected Faculty'
+                        : 'New Committee Message'
+                      : 'Message Admins Privately'
+                    : 'Start Discussion'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1011,31 +1038,142 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
         </div>
       )}
 
-      {/* Discussion Posts Feed */}
-      <div className="space-y-6">
-        {data.posts.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-2xs">
-            <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto text-xl">
-              💬
-            </div>
-            <h3 className="font-bold text-slate-900 text-sm">
-              {isCommittee ? 'No Committee Discussions Yet' : 'No Group Discussions Yet'}
-            </h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-              {isCommittee
-                ? 'Supervisors and administrators can start a discussion thread to discuss project committee decisions, evaluations, and guidelines.'
-                : 'Be the first to start a conversation! Share technical ideas, literature papers, or project doubts with your supervisor and peers.'}
-            </p>
+      {/* Committee / Private Channel Filter Bar */}
+      {isCommittee && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={handleOpenNewPostModal}
-              className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
+              onClick={() => setCommitteeFilter('ALL')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                committeeFilter === 'ALL'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
             >
-              <span>+ Start First Discussion</span>
+              All Threads ({data.posts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCommitteeFilter('PRIVATE')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                committeeFilter === 'PRIVATE'
+                  ? 'bg-purple-700 text-white'
+                  : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
+              }`}
+            >
+              🔒 {data.currentUserRole === 'ADMIN' ? 'Private Faculty Threads' : 'Private with Admins'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCommitteeFilter('BROADCAST')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                committeeFilter === 'BROADCAST'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+              }`}
+            >
+              📢 Broadcasts
             </button>
           </div>
-        ) : (
-          data.posts.map((post) => {
+
+          {data.currentUserRole === 'ADMIN' && data.facultyList && data.facultyList.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="faculty-filter" className="text-[11px] font-bold text-slate-600 whitespace-nowrap">
+                Filter by Faculty:
+              </label>
+              <select
+                id="faculty-filter"
+                value={selectedFacultyFilterId}
+                onChange={(e) => setSelectedFacultyFilterId(e.target.value)}
+                className="px-3 py-1.5 text-xs font-medium bg-slate-50 border border-slate-300 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 max-w-xs"
+              >
+                <option value="">All Faculty Supervisors</option>
+                {data.facultyList.map((fac) => (
+                  <option key={fac.id} value={fac.id}>
+                    {fac.name} ({fac.email})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Discussion Posts Feed */}
+      <div className="space-y-6">
+        {(() => {
+          const isPrivateThread = (p: ForumPostItem) =>
+            p.targetScope === 'PRIVATE_ADMIN' ||
+            p.targetScope === 'SELECTED_SUPERVISORS' ||
+            p.author.role === 'FACULTY';
+
+          const displayedPosts = isCommittee
+            ? data.posts.filter((p) => {
+                if (committeeFilter === 'PRIVATE' && !isPrivateThread(p)) return false;
+                if (committeeFilter === 'BROADCAST' && isPrivateThread(p)) return false;
+                if (data.currentUserRole === 'ADMIN' && selectedFacultyFilterId) {
+                  const isFromFaculty = p.author.id === selectedFacultyFilterId;
+                  const isToFaculty =
+                    p.targetScope === 'SELECTED_SUPERVISORS' &&
+                    Array.isArray(p.targetUserIds) &&
+                    p.targetUserIds.includes(selectedFacultyFilterId);
+                  if (!isFromFaculty && !isToFaculty) return false;
+                }
+                return true;
+              })
+            : data.posts;
+
+          if (!isCommittee && !data.group) {
+            return (
+              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-2xs">
+                <div className="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto text-xl">
+                  🔒
+                </div>
+                <h3 className="font-bold text-slate-900 text-sm">No Project Groups Assigned Yet</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                  You do not have any allotted project groups under your supervision right now. You can still communicate privately with the Project Committee Admins anytime.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    router.push('/faculty/forum?channel=COMMITTEE');
+                    router.refresh();
+                  }}
+                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+                >
+                  <span>🔒 Open Private Admin Channel</span>
+                </button>
+              </div>
+            );
+          }
+
+          if (displayedPosts.length === 0) {
+            return (
+              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-2xs">
+                <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto text-xl">
+                  💬
+                </div>
+                <h3 className="font-bold text-slate-900 text-sm">
+                  {isCommittee ? 'No Matching Committee Discussions' : 'No Group Discussions Yet'}
+                </h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                  {isCommittee
+                    ? 'Start a private thread with Project Committee Admins or adjust your active filters above.'
+                    : 'Be the first to start a conversation! Share technical ideas, literature papers, or project doubts with your supervisor and peers.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleOpenNewPostModal}
+                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
+                >
+                  <span>+ {isCommittee ? 'Start Private / Committee Thread' : 'Start First Discussion'}</span>
+                </button>
+              </div>
+            );
+          }
+
+          return displayedPosts.map((post) => {
             const supervisorVote = post.markup.supervisorVote;
             const isAuthorStudent = post.author.role === 'STUDENT';
 
@@ -1526,8 +1664,8 @@ export default function ForumView({ initialData, onGroupChange }: ForumViewProps
                 </div>
               </div>
             );
-          })
-        )}
+          });
+        })()}
       </div>
     </div>
   );

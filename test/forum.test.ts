@@ -644,5 +644,83 @@ describe('Group Forum Discussion & Supervisor Feedback Actions', () => {
       expect(fac2Reply.success).toBe(false);
       expect(fac2Reply.error).toMatch(/unauthorized|permission/i);
     });
+
+    it('allows faculty with NO assigned groups to access the private Admin channel and converse with Admins', async () => {
+      // Faculty 2 (user-faculty-2) has 0 supervised groups in mockGroups
+      (auth as any).mockResolvedValue({
+        user: { id: 'user-faculty-2', role: 'FACULTY', email: 'debasish.roy@heritageit.edu' },
+      });
+
+      // 1. Default load (no channel specified) auto-routes unassigned faculty to COMMITTEE
+      const defaultRes = await getGroupForumDataAction();
+      expect(defaultRes.success).toBe(true);
+      expect(defaultRes.data?.channel).toBe('COMMITTEE');
+      expect(defaultRes.data?.supervisedGroups).toHaveLength(0);
+
+      // 2. Explicit GROUP tab load still succeeds with group: null so UI tabs remain usable
+      const groupTabRes = await getGroupForumDataAction(undefined, 'GROUP');
+      expect(groupTabRes.success).toBe(true);
+      expect(groupTabRes.data?.channel).toBe('GROUP');
+      expect(groupTabRes.data?.group).toBeNull();
+
+      // 3. Unassigned faculty posts a private message to Admin
+      const postRes = await createForumPostAction({
+        channel: 'COMMITTEE',
+        title: 'Group Allotment Inquiry',
+        content: 'Hello Committee, I do not have any groups assigned yet. Please advise.',
+      });
+      expect(postRes.success).toBe(true);
+      const fac2Post = mockPosts.find((p) => p.title === 'Group Allotment Inquiry');
+      expect(fac2Post).toBeDefined();
+      expect(fac2Post?.targetScope).toBe('PRIVATE_ADMIN');
+
+      // 4. Admin sees it and replies
+      (auth as any).mockResolvedValue({
+        user: { id: 'user-admin-1', role: 'ADMIN', email: 'admin@heritageit.edu' },
+      });
+      const adminView = await getGroupForumDataAction(undefined, 'COMMITTEE');
+      expect(adminView.data?.facultyList?.some((f) => f.id === 'user-faculty-2')).toBe(true);
+      expect(adminView.data?.posts.some((p) => p.id === fac2Post?.id)).toBe(true);
+
+      const adminReply = await createForumReplyAction({
+        postId: fac2Post!.id,
+        content: 'We will allot a group to you in the next round.',
+      });
+      expect(adminReply.success).toBe(true);
+
+      // 5. Faculty 1 CANNOT see or reply to Faculty 2's private thread
+      (auth as any).mockResolvedValue({
+        user: { id: 'user-faculty-1', role: 'FACULTY', email: 'susovan.mandal@heritageit.edu' },
+      });
+      const fac1View = await getGroupForumDataAction(undefined, 'COMMITTEE');
+      expect(fac1View.data?.posts.some((p) => p.id === fac2Post?.id)).toBe(false);
+
+      // 6. Admin can initiate a private thread directly with unassigned Faculty 2
+      (auth as any).mockResolvedValue({
+        user: { id: 'user-admin-1', role: 'ADMIN', email: 'admin@heritageit.edu' },
+      });
+      const adminDirectRes = await createForumPostAction({
+        channel: 'COMMITTEE',
+        targetScope: 'SELECTED_SUPERVISORS',
+        targetUserIds: ['user-faculty-2'],
+        title: 'Direct Note for Dr. Debasish Roy',
+        content: 'Please share your preferred domain areas.',
+      });
+      expect(adminDirectRes.success).toBe(true);
+      const adminDirectPost = mockPosts.find((p) => p.title === 'Direct Note for Dr. Debasish Roy');
+
+      // Unassigned Faculty 2 sees and replies to Admin's direct thread
+      (auth as any).mockResolvedValue({
+        user: { id: 'user-faculty-2', role: 'FACULTY', email: 'debasish.roy@heritageit.edu' },
+      });
+      const fac2View = await getGroupForumDataAction(undefined, 'COMMITTEE');
+      expect(fac2View.data?.posts.some((p) => p.id === adminDirectPost?.id)).toBe(true);
+
+      const fac2Reply = await createForumReplyAction({
+        postId: adminDirectPost!.id,
+        content: 'My primary domain is VLSI and Embedded Systems.',
+      });
+      expect(fac2Reply.success).toBe(true);
+    });
   });
 });

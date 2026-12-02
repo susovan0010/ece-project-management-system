@@ -108,12 +108,44 @@ export interface GroupForumData {
 }
 
 /**
+ * Shared authorization check for COMMITTEE channel posts.
+ * - ADMIN: can access all committee posts (broadcasts, targeted, and private faculty threads).
+ * - FACULTY: can access their own posts, admin broadcasts, and admin posts targeted to them.
+ * - STUDENT: never allowed.
+ */
+function canAccessCommitteePost(
+  post: {
+    authorId: string;
+    targetScope?: string | null;
+    targetUserIds?: unknown;
+    author?: { role?: string };
+  },
+  userId: string,
+  userRole: string
+): boolean {
+  if (userRole === 'ADMIN') return true;
+  if (userRole !== 'FACULTY') return false;
+  if (post.authorId === userId) return true;
+  if (post.author?.role && post.author.role !== 'ADMIN') return false;
+
+  const targetIds = Array.isArray(post.targetUserIds) ? (post.targetUserIds as string[]) : [];
+  if (post.targetScope === 'SELECTED_SUPERVISORS') {
+    return targetIds.includes(userId);
+  }
+  if (!post.targetScope || post.targetScope === 'COMMITTEE' || post.targetScope === 'BROADCAST_ALL') {
+    return true;
+  }
+  return false;
+}
+
+/**
  * 1. Load Forum Data for a Group or Committee Channel
  *
  * Privacy Rules:
  * - STUDENT: Only their own group forum (GROUP). Never COMMITTEE.
  * - ADMIN: Only Committee forum (COMMITTEE). Never student-supervisor group posts.
- * - FACULTY: Can switch between their supervised groups (GROUP) and Committee forum (COMMITTEE).
+ * - FACULTY: Can switch between their supervised groups (GROUP) and Private Admin / Committee forum (COMMITTEE).
+ *            If a faculty member has no assigned groups yet, they can still use COMMITTEE seamlessly.
  */
 export async function getGroupForumDataAction(
   requestedGroupId?: string,
@@ -132,16 +164,6 @@ export async function getGroupForumDataAction(
   const userRole = (session.user as { role?: string }).role as 'STUDENT' | 'FACULTY' | 'ADMIN';
   const userEmail = session.user.email?.toLowerCase().trim();
 
-  // Enforce channel routing
-  let effectiveChannel: 'GROUP' | 'COMMITTEE' = 'GROUP';
-  if (userRole === 'ADMIN') {
-    effectiveChannel = 'COMMITTEE';
-  } else if (userRole === 'STUDENT') {
-    effectiveChannel = 'GROUP';
-  } else {
-    effectiveChannel = requestedChannel === 'COMMITTEE' ? 'COMMITTEE' : 'GROUP';
-  }
-
   try {
     let supervisedGroupsList: any[] = [];
     if (userRole === 'FACULTY' || userRole === 'ADMIN') {
@@ -153,6 +175,21 @@ export async function getGroupForumDataAction(
         },
         orderBy: [{ batchId: 'desc' }, { number: 'asc' }],
       });
+    }
+
+    // Enforce channel routing
+    let effectiveChannel: 'GROUP' | 'COMMITTEE' = 'GROUP';
+    if (userRole === 'ADMIN') {
+      effectiveChannel = 'COMMITTEE';
+    } else if (userRole === 'STUDENT') {
+      effectiveChannel = 'GROUP';
+    } else if (requestedChannel === 'COMMITTEE') {
+      effectiveChannel = 'COMMITTEE';
+    } else if (requestedChannel === 'GROUP') {
+      effectiveChannel = 'GROUP';
+    } else {
+      // Faculty with no assigned groups automatically lands on the Private Admin / Committee channel
+      effectiveChannel = supervisedGroupsList.length === 0 ? 'COMMITTEE' : 'GROUP';
     }
 
     // ----------------------------------------------------
@@ -205,23 +242,7 @@ export async function getGroupForumDataAction(
       // Filter visible posts for the current user
       // ADMIN: sees all committee communications
       // FACULTY: sees their own posts to admin, admin broadcasts to all supervisors, and admin posts targeted to them
-      const visiblePosts = userRole === 'ADMIN'
-        ? rawPosts
-        : rawPosts.filter((p) => {
-            // 1. If faculty is author: always visible to them
-            if (p.authorId === userId) return true;
-            // 2. If author is not ADMIN, other faculty cannot see it! (strict private between supervisor & admin)
-            if (p.author.role !== 'ADMIN') return false;
-            // 3. Author is ADMIN: check scope
-            if (!p.targetScope || p.targetScope === 'COMMITTEE' || p.targetScope === 'BROADCAST_ALL') {
-              return true;
-            }
-            if (p.targetScope === 'SELECTED_SUPERVISORS') {
-              const targetIds = Array.isArray(p.targetUserIds) ? (p.targetUserIds as string[]) : [];
-              return targetIds.includes(userId);
-            }
-            return false;
-          });
+      const visiblePosts = rawPosts.filter((p) => canAccessCommitteePost(p, userId, userRole));
 
       const formattedPosts: ForumPostItem[] = visiblePosts.map((p) => {
         const postLikes = p.reactions.filter((r) => r.type === 'LIKE').length;
@@ -353,8 +374,17 @@ export async function getGroupForumDataAction(
     } else if (userRole === 'FACULTY') {
       if (supervisedGroupsList.length === 0) {
         return {
-          success: false,
-          error: 'You do not have any allotted project groups assigned as supervisor yet.',
+          success: true,
+          data: {
+            channel: 'GROUP',
+            group: null,
+            supervisedGroups: [],
+            currentUserRole: userRole,
+            currentUserId: userId,
+            isSupervisor: false,
+            members: [],
+            posts: [],
+          },
         };
       }
 
@@ -908,14 +938,8 @@ export async function createForumReplyAction(data: {
       if (currentUserRole !== 'FACULTY' && currentUserRole !== 'ADMIN') {
         return { success: false, error: 'Unauthorized: Students cannot reply to Committee posts.' };
       }
-      if (currentUserRole === 'FACULTY') {
-        const isAuthor = post.authorId === currentUserId;
-        const targetIds = Array.isArray(post.targetUserIds) ? (post.targetUserIds as string[]) : [];
-        const isTargeted = post.targetScope === 'SELECTED_SUPERVISORS' && targetIds.includes(currentUserId);
-        const isBroadcast = !post.targetScope || post.targetScope === 'COMMITTEE' || post.targetScope === 'BROADCAST_ALL';
-        if (!isAuthor && (!isBroadcast && !isTargeted)) {
-          return { success: false, error: 'Unauthorized: You do not have permission to view or reply to this private committee thread.' };
-        }
+      if (!canAccessCommitteePost(post, currentUserId, currentUserRole)) {
+        return { success: false, error: 'Unauthorized: You do not have permission to view or reply to this private committee thread.' };
       }
       batchId = 'Committee';
     } else {
@@ -1027,15 +1051,8 @@ export async function toggleForumReactionAction(data: {
       if (!post) return { success: false, error: 'Post not found.' };
 
       if (post.channel === 'COMMITTEE') {
-        if (userRole === 'STUDENT') return { success: false, error: 'Unauthorized.' };
-        if (userRole === 'FACULTY') {
-          const isAuthor = post.authorId === userId;
-          const targetIds = Array.isArray(post.targetUserIds) ? (post.targetUserIds as string[]) : [];
-          const isTargeted = post.targetScope === 'SELECTED_SUPERVISORS' && targetIds.includes(userId);
-          const isBroadcast = !post.targetScope || post.targetScope === 'COMMITTEE' || post.targetScope === 'BROADCAST_ALL';
-          if (!isAuthor && (!isBroadcast && !isTargeted)) {
-            return { success: false, error: 'Unauthorized.' };
-          }
+        if (!userRole || !canAccessCommitteePost(post, userId, userRole)) {
+          return { success: false, error: 'Unauthorized.' };
         }
       }
       if (post.channel === 'GROUP') {
@@ -1089,15 +1106,8 @@ export async function toggleForumReactionAction(data: {
       if (!reply) return { success: false, error: 'Reply not found.' };
 
       if (reply.post.channel === 'COMMITTEE') {
-        if (userRole === 'STUDENT') return { success: false, error: 'Unauthorized.' };
-        if (userRole === 'FACULTY') {
-          const isAuthor = reply.post.authorId === userId;
-          const targetIds = Array.isArray(reply.post.targetUserIds) ? (reply.post.targetUserIds as string[]) : [];
-          const isTargeted = reply.post.targetScope === 'SELECTED_SUPERVISORS' && targetIds.includes(userId);
-          const isBroadcast = !reply.post.targetScope || reply.post.targetScope === 'COMMITTEE' || reply.post.targetScope === 'BROADCAST_ALL';
-          if (!isAuthor && (!isBroadcast && !isTargeted)) {
-            return { success: false, error: 'Unauthorized.' };
-          }
+        if (!userRole || !canAccessCommitteePost(reply.post, userId, userRole)) {
+          return { success: false, error: 'Unauthorized.' };
         }
       }
       if (reply.post.channel === 'GROUP') {

@@ -12,8 +12,13 @@ export default async function FacultyForumPage({
 }: {
   searchParams: { groupId?: string; channel?: 'GROUP' | 'COMMITTEE' };
 }) {
-  const channel = searchParams?.channel === 'COMMITTEE' ? 'COMMITTEE' : 'GROUP';
-  const res = await getGroupForumDataAction(searchParams?.groupId, channel);
+  const requestedChannel =
+    searchParams?.channel === 'COMMITTEE'
+      ? 'COMMITTEE'
+      : searchParams?.channel === 'GROUP'
+      ? 'GROUP'
+      : undefined;
+  const res = await getGroupForumDataAction(searchParams?.groupId, requestedChannel);
 
   if (!res.success || !res.data) {
     return (
