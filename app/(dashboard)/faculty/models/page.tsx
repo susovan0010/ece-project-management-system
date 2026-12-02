@@ -28,6 +28,7 @@ type WorkingModelItem = {
   demoUrl: string | null;
   supervisorName: string | null;
   studentNames: string | null;
+  submittedByStudent?: boolean;
   taggedTopicIds: string[];
   taggedTopics: Array<{
     id: string;
@@ -407,9 +408,16 @@ export default function FacultyModelsPage() {
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="rounded bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
-                      {m.platform}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+                        {m.platform}
+                      </span>
+                      {m.submittedByStudent && (
+                        <span className="rounded bg-blue-50 border border-blue-200 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                          Submitted by Group Student
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"

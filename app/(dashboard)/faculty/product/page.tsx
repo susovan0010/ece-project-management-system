@@ -29,6 +29,7 @@ type FacultyProductItem = {
   patentStatus: string | null;
   supervisorName: string | null;
   studentNames: string | null;
+  submittedByStudent?: boolean;
   taggedTopicIds: string[];
   taggedTopics: Array<{ id: string; code: string; title: string }>;
   createdAt: string;
@@ -377,6 +378,11 @@ export default function FacultyProductPage() {
                       <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                         TRL {p.trlLevel}
                       </span>
+                      {p.submittedByStudent && (
+                        <span className="rounded bg-blue-50 border border-blue-200 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                          Submitted by Group Student
+                        </span>
+                      )}
                       {p.patentStatus && (
                         <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                           IP: {p.patentStatus}

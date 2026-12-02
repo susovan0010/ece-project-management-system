@@ -416,11 +416,7 @@ export async function getFacultyProductsAction() {
   const userId = session.user.id;
 
   try {
-    const [products, myTopics, supervisedGroups] = await Promise.all([
-      prisma.showcaseProduct.findMany({
-        where: { ownerUserId: userId },
-        orderBy: { createdAt: 'desc' },
-      }),
+    const [myTopics, supervisedGroups] = await Promise.all([
       prisma.topic.findMany({
         where: { proposerId: userId },
         select: {
@@ -448,6 +444,18 @@ export async function getFacultyProductsAction() {
         orderBy: [{ batchId: 'desc' }, { number: 'asc' }],
       }),
     ]);
+
+    const supervisedGroupIds = supervisedGroups.map((g) => g.id);
+
+    const products = await prisma.showcaseProduct.findMany({
+      where: {
+        OR: [
+          { ownerUserId: userId },
+          ...(supervisedGroupIds.length > 0 ? [{ groupId: { in: supervisedGroupIds } }] : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
 
     const projectMap = new Map<
       string,
@@ -501,6 +509,7 @@ export async function getFacultyProductsAction() {
       projects,
       products: products.map((p) => ({
         ...p,
+        submittedByStudent: p.ownerUserId !== userId,
         taggedTopics: (p.taggedTopicIds || [])
           .map((tid) => projectMap.get(tid))
           .filter((t): t is NonNullable<typeof t> => Boolean(t)),
@@ -546,7 +555,7 @@ export async function saveFacultyProductAction(input: z.infer<typeof FacultyProd
       )
     ).join(', ');
 
-    const data = {
+    const baseData = {
       title: parsed.data.title.trim(),
       description: parsed.data.description.trim(),
       category: parsed.data.category.trim(),
@@ -557,26 +566,29 @@ export async function saveFacultyProductAction(input: z.infer<typeof FacultyProd
       batchId: primaryGroup?.batchId || null,
       supervisorName: user?.name || session.user.name || 'Supervisor',
       studentNames: allStudentNames || null,
-      ownerUserId: userId,
       taggedTopicIds: parsed.data.taggedTopicIds,
       featured: true,
     };
 
     if (parsed.data.id) {
       const existing = await prisma.showcaseProduct.findUnique({ where: { id: parsed.data.id } });
-      if (!existing || existing.ownerUserId !== userId) {
-        return { error: 'Forbidden: You can only edit your own Product Ready entries.' };
+      const supervised = existing?.groupId
+        ? await prisma.group.findFirst({ where: { id: existing.groupId, supervisorId: userId }, select: { id: true } })
+        : null;
+      if (!existing || (existing.ownerUserId !== userId && !supervised)) {
+        return { error: 'Forbidden: You can only edit your own or your supervised group Product Ready entries.' };
       }
-      await prisma.showcaseProduct.update({ where: { id: parsed.data.id }, data });
+      await prisma.showcaseProduct.update({ where: { id: parsed.data.id }, data: baseData });
     } else {
-      await prisma.showcaseProduct.create({ data });
+      await prisma.showcaseProduct.create({ data: { ...baseData, ownerUserId: userId } });
     }
 
     revalidatePath('/faculty/product');
+    revalidatePath('/student/product');
     revalidatePath('/admin/showcase');
     revalidatePath('/admin/showcase/products');
 
-    return { success: true, message: 'Product Ready entry saved and synced to Admin Showcase.' };
+    return { success: true, message: 'Product Ready entry saved and synced to Group & Admin Showcase.' };
   } catch (err) {
     return { error: `Failed to save Product Ready entry: ${(err as Error).message}` };
   }
@@ -590,12 +602,16 @@ export async function deleteFacultyProductAction(id: string) {
 
   try {
     const existing = await prisma.showcaseProduct.findUnique({ where: { id } });
-    if (!existing || existing.ownerUserId !== session.user.id) {
-      return { error: 'Forbidden: You can only delete your own Product Ready entries.' };
+    const supervised = existing?.groupId
+      ? await prisma.group.findFirst({ where: { id: existing.groupId, supervisorId: session.user.id }, select: { id: true } })
+      : null;
+    if (!existing || (existing.ownerUserId !== session.user.id && !supervised)) {
+      return { error: 'Forbidden: You can only delete your own or your supervised group Product Ready entries.' };
     }
 
     await prisma.showcaseProduct.delete({ where: { id } });
     revalidatePath('/faculty/product');
+    revalidatePath('/student/product');
     revalidatePath('/admin/showcase');
     revalidatePath('/admin/showcase/products');
     return { success: true, message: 'Product Ready entry removed.' };
@@ -628,11 +644,7 @@ export async function getFacultyModelsAction() {
   const userId = session.user.id;
 
   try {
-    const [models, myTopics, supervisedGroups] = await Promise.all([
-      prisma.workingModel.findMany({
-        where: { ownerUserId: userId },
-        orderBy: { createdAt: 'desc' },
-      }),
+    const [myTopics, supervisedGroups] = await Promise.all([
       prisma.topic.findMany({
         where: { proposerId: userId },
         select: {
@@ -660,6 +672,18 @@ export async function getFacultyModelsAction() {
         orderBy: [{ batchId: 'desc' }, { number: 'asc' }],
       }),
     ]);
+
+    const supervisedGroupIds = supervisedGroups.map((g) => g.id);
+
+    const models = await prisma.workingModel.findMany({
+      where: {
+        OR: [
+          { ownerUserId: userId },
+          ...(supervisedGroupIds.length > 0 ? [{ groupId: { in: supervisedGroupIds } }] : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
 
     const projectMap = new Map<
       string,
@@ -705,6 +729,7 @@ export async function getFacultyModelsAction() {
       projects: Array.from(projectMap.values()),
       models: models.map((m) => ({
         ...m,
+        submittedByStudent: m.ownerUserId !== userId,
         taggedTopics: (m.taggedTopicIds || [])
           .map((tid) => projectMap.get(tid))
           .filter((t): t is NonNullable<typeof t> => Boolean(t)),
@@ -750,7 +775,7 @@ export async function saveFacultyModelAction(input: z.infer<typeof WorkingModelS
       )
     ).join(', ');
 
-    const data = {
+    const baseData = {
       title: parsed.data.title.trim(),
       platform: parsed.data.platform.trim(),
       objective: parsed.data.objective.trim(),
@@ -758,7 +783,6 @@ export async function saveFacultyModelAction(input: z.infer<typeof WorkingModelS
       componentsUsed: parsed.data.componentsUsed.trim(),
       simulationResults: parsed.data.simulationResults?.trim() || null,
       demoUrl: parsed.data.demoUrl?.trim() || null,
-      ownerUserId: userId,
       supervisorName: user?.name || session.user.name || 'Supervisor',
       groupId: primaryGroup?.id || null,
       batchId: primaryGroup?.batchId || null,
@@ -768,15 +792,19 @@ export async function saveFacultyModelAction(input: z.infer<typeof WorkingModelS
 
     if (parsed.data.id) {
       const existing = await prisma.workingModel.findUnique({ where: { id: parsed.data.id } });
-      if (!existing || existing.ownerUserId !== userId) {
-        return { error: 'Forbidden: You can only edit your own Working Model entries.' };
+      const supervised = existing?.groupId
+        ? await prisma.group.findFirst({ where: { id: existing.groupId, supervisorId: userId }, select: { id: true } })
+        : null;
+      if (!existing || (existing.ownerUserId !== userId && !supervised)) {
+        return { error: 'Forbidden: You can only edit your own or your supervised group Working Model entries.' };
       }
-      await prisma.workingModel.update({ where: { id: parsed.data.id }, data });
+      await prisma.workingModel.update({ where: { id: parsed.data.id }, data: baseData });
     } else {
-      await prisma.workingModel.create({ data });
+      await prisma.workingModel.create({ data: { ...baseData, ownerUserId: userId } });
     }
 
     revalidatePath('/faculty/models');
+    revalidatePath('/student/models');
     revalidatePath('/admin/showcase');
     revalidatePath('/admin/showcase/models');
 
@@ -794,12 +822,16 @@ export async function deleteFacultyModelAction(id: string) {
 
   try {
     const existing = await prisma.workingModel.findUnique({ where: { id } });
-    if (!existing || existing.ownerUserId !== session.user.id) {
-      return { error: 'Forbidden: You can only delete your own Working Model entries.' };
+    const supervised = existing?.groupId
+      ? await prisma.group.findFirst({ where: { id: existing.groupId, supervisorId: session.user.id }, select: { id: true } })
+      : null;
+    if (!existing || (existing.ownerUserId !== session.user.id && !supervised)) {
+      return { error: 'Forbidden: You can only delete your own or your supervised group Working Model entries.' };
     }
 
     await prisma.workingModel.delete({ where: { id } });
     revalidatePath('/faculty/models');
+    revalidatePath('/student/models');
     revalidatePath('/admin/showcase');
     revalidatePath('/admin/showcase/models');
     return { success: true, message: 'Working model removed.' };
@@ -850,5 +882,363 @@ export async function getAdminShowcaseModelsAction() {
     };
   } catch (err) {
     return { error: `Failed to load working models: ${(err as Error).message}` };
+  }
+}
+
+// ----------------------------------------------------
+// 6. Student / Product & Working Models (Bidirectional Group Sync)
+// ----------------------------------------------------
+const StudentProductSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(2, 'Product name / title is required.'),
+  description: z.string().min(10, 'Please describe your product (at least 10 characters).'),
+  category: z.string().min(2).default('Hardware Prototype'),
+  trlLevel: z.number().int().min(1).max(9).default(7),
+  demoUrl: z.string().max(400).optional(),
+  patentStatus: z.string().max(150).optional(),
+});
+
+const StudentModelSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(2, 'Model name / title is required.'),
+  platform: z.string().min(2).default('FPGA'),
+  objective: z.string().min(5, 'Please describe the objective of the working model.'),
+  functionality: z.string().min(5, 'Please describe the functionality of the working model.'),
+  componentsUsed: z.string().min(3, 'Please list the main components (microcontrollers, peripherals, ICs, etc.).'),
+  simulationResults: z.string().max(4000).optional(),
+  demoUrl: z.string().max(400).optional(),
+});
+
+async function resolveStudentGroupContext(userId: string, userEmail?: string | null) {
+  const normalizedEmail = userEmail?.toLowerCase().trim();
+  const student = await prisma.student.findFirst({
+    where: {
+      OR: [
+        { userId },
+        ...(normalizedEmail ? [{ email: { equals: normalizedEmail, mode: 'insensitive' as const } }] : []),
+      ],
+    },
+    include: {
+      groups: {
+        include: {
+          group: {
+            include: {
+              topic: { select: { id: true, code: true, title: true, status: true } },
+              supervisor: { select: { id: true, name: true, email: true } },
+              members: { include: { student: { select: { name: true, roll: true } } } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!student || student.groups.length === 0) {
+    return {
+      student,
+      activeGroup: null,
+      studentGroupIds: [] as string[],
+      studentTopicIds: [] as string[],
+    };
+  }
+
+  const activeMembership =
+    student.groups.find((gm) => !gm.group.isArchived) || student.groups[0];
+  const activeGroup = activeMembership?.group || null;
+  const studentGroupIds = student.groups.map((gm) => gm.groupId);
+  const studentTopicIds = student.groups
+    .map((gm) => gm.group?.topic?.id)
+    .filter((id): id is string => Boolean(id));
+
+  return { student, activeGroup, studentGroupIds, studentTopicIds };
+}
+
+export async function getStudentProductsAction() {
+  const session = await auth();
+  if (!session?.user?.id || (session.user as { role?: string }).role !== 'STUDENT') {
+    return { error: 'Unauthorized: Student access required.' };
+  }
+
+  const userId = session.user.id;
+
+  try {
+    const { activeGroup, studentGroupIds, studentTopicIds } = await resolveStudentGroupContext(
+      userId,
+      session.user.email
+    );
+
+    const candidateProducts = await prisma.showcaseProduct.findMany({
+      where: {
+        OR: [
+          { ownerUserId: userId },
+          ...(studentGroupIds.length > 0 ? [{ groupId: { in: studentGroupIds } }] : []),
+          ...(studentTopicIds.length > 0 ? [{ taggedTopicIds: { hasSome: studentTopicIds } }] : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // Strict group isolation: if groupId is set, only members of that exact group see it
+    const visibleProducts = candidateProducts.filter((p) => {
+      if (p.ownerUserId === userId) return true;
+      if (p.groupId) return studentGroupIds.includes(p.groupId);
+      return (p.taggedTopicIds || []).some((tid) => studentTopicIds.includes(tid));
+    });
+
+    return {
+      success: true,
+      groupInfo: activeGroup
+        ? {
+            id: activeGroup.id,
+            number: activeGroup.number,
+            batchId: activeGroup.batchId,
+            supervisorName: activeGroup.supervisor?.name || 'Supervisor',
+            topic: activeGroup.topic
+              ? { id: activeGroup.topic.id, code: activeGroup.topic.code, title: activeGroup.topic.title }
+              : null,
+            studentNames: activeGroup.members.map((m) => `${m.student.name} (${m.student.roll})`).join(', '),
+          }
+        : null,
+      products: visibleProducts.map((p) => ({
+        ...p,
+        canEdit: p.ownerUserId === userId || Boolean(p.groupId && studentGroupIds.includes(p.groupId)),
+        canDelete: p.ownerUserId === userId,
+        createdBySupervisor: Boolean(activeGroup?.supervisor?.id && p.ownerUserId === activeGroup.supervisor.id),
+        createdAt: p.createdAt.toISOString(),
+      })),
+    };
+  } catch (err) {
+    return { error: `Failed to load Student Products: ${(err as Error).message}` };
+  }
+}
+
+export async function saveStudentProductAction(input: z.infer<typeof StudentProductSchema>) {
+  const session = await auth();
+  if (!session?.user?.id || (session.user as { role?: string }).role !== 'STUDENT') {
+    return { error: 'Unauthorized: Student access required.' };
+  }
+
+  const parsed = StudentProductSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message || 'Invalid product details.' };
+  }
+
+  const userId = session.user.id;
+
+  try {
+    const { activeGroup, studentGroupIds } = await resolveStudentGroupContext(userId, session.user.email);
+    if (!activeGroup) {
+      return { error: 'You are not assigned to a project group yet. Please contact the Project Committee.' };
+    }
+
+    const allStudentNames = activeGroup.members
+      .map((m) => `${m.student.name} (${m.student.roll})`)
+      .join(', ');
+
+    const baseData = {
+      title: parsed.data.title.trim(),
+      description: parsed.data.description.trim(),
+      category: parsed.data.category.trim(),
+      trlLevel: parsed.data.trlLevel,
+      demoUrl: parsed.data.demoUrl?.trim() || null,
+      patentStatus: parsed.data.patentStatus?.trim() || null,
+      groupId: activeGroup.id,
+      batchId: activeGroup.batchId,
+      supervisorName: activeGroup.supervisor?.name || 'Supervisor',
+      studentNames: allStudentNames || null,
+      taggedTopicIds: activeGroup.topic?.id ? [activeGroup.topic.id] : [],
+      featured: true,
+    };
+
+    if (parsed.data.id) {
+      const existing = await prisma.showcaseProduct.findUnique({ where: { id: parsed.data.id } });
+      const inSameGroup = Boolean(existing?.groupId && studentGroupIds.includes(existing.groupId));
+      if (!existing || (existing.ownerUserId !== userId && !inSameGroup)) {
+        return { error: 'Forbidden: You can only edit Product entries belonging to your own group.' };
+      }
+      await prisma.showcaseProduct.update({ where: { id: parsed.data.id }, data: baseData });
+    } else {
+      await prisma.showcaseProduct.create({ data: { ...baseData, ownerUserId: userId } });
+    }
+
+    revalidatePath('/student/product');
+    revalidatePath('/faculty/product');
+    revalidatePath('/admin/showcase');
+    revalidatePath('/admin/showcase/products');
+
+    return {
+      success: true,
+      message: `Product confirmed and synced with Group ${activeGroup.number} & Supervisor ${activeGroup.supervisor?.name || ''}.`,
+    };
+  } catch (err) {
+    return { error: `Failed to save Product: ${(err as Error).message}` };
+  }
+}
+
+export async function deleteStudentProductAction(id: string) {
+  const session = await auth();
+  if (!session?.user?.id || (session.user as { role?: string }).role !== 'STUDENT') {
+    return { error: 'Unauthorized: Student access required.' };
+  }
+
+  try {
+    const existing = await prisma.showcaseProduct.findUnique({ where: { id } });
+    if (!existing || existing.ownerUserId !== session.user.id) {
+      return { error: 'Forbidden: You can only delete Product entries you created.' };
+    }
+
+    await prisma.showcaseProduct.delete({ where: { id } });
+    revalidatePath('/student/product');
+    revalidatePath('/faculty/product');
+    revalidatePath('/admin/showcase');
+    revalidatePath('/admin/showcase/products');
+    return { success: true, message: 'Product entry removed.' };
+  } catch (err) {
+    return { error: `Failed to delete Product: ${(err as Error).message}` };
+  }
+}
+
+export async function getStudentModelsAction() {
+  const session = await auth();
+  if (!session?.user?.id || (session.user as { role?: string }).role !== 'STUDENT') {
+    return { error: 'Unauthorized: Student access required.' };
+  }
+
+  const userId = session.user.id;
+
+  try {
+    const { activeGroup, studentGroupIds, studentTopicIds } = await resolveStudentGroupContext(
+      userId,
+      session.user.email
+    );
+
+    const candidateModels = await prisma.workingModel.findMany({
+      where: {
+        OR: [
+          { ownerUserId: userId },
+          ...(studentGroupIds.length > 0 ? [{ groupId: { in: studentGroupIds } }] : []),
+          ...(studentTopicIds.length > 0 ? [{ taggedTopicIds: { hasSome: studentTopicIds } }] : []),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // Strict group isolation: if groupId is set, only members of that exact group see it
+    const visibleModels = candidateModels.filter((m) => {
+      if (m.ownerUserId === userId) return true;
+      if (m.groupId) return studentGroupIds.includes(m.groupId);
+      return (m.taggedTopicIds || []).some((tid) => studentTopicIds.includes(tid));
+    });
+
+    return {
+      success: true,
+      groupInfo: activeGroup
+        ? {
+            id: activeGroup.id,
+            number: activeGroup.number,
+            batchId: activeGroup.batchId,
+            supervisorName: activeGroup.supervisor?.name || 'Supervisor',
+            topic: activeGroup.topic
+              ? { id: activeGroup.topic.id, code: activeGroup.topic.code, title: activeGroup.topic.title }
+              : null,
+            studentNames: activeGroup.members.map((m) => `${m.student.name} (${m.student.roll})`).join(', '),
+          }
+        : null,
+      models: visibleModels.map((m) => ({
+        ...m,
+        canEdit: m.ownerUserId === userId || Boolean(m.groupId && studentGroupIds.includes(m.groupId)),
+        canDelete: m.ownerUserId === userId,
+        createdBySupervisor: Boolean(activeGroup?.supervisor?.id && m.ownerUserId === activeGroup.supervisor.id),
+        createdAt: m.createdAt.toISOString(),
+      })),
+    };
+  } catch (err) {
+    return { error: `Failed to load Student Working Models: ${(err as Error).message}` };
+  }
+}
+
+export async function saveStudentModelAction(input: z.infer<typeof StudentModelSchema>) {
+  const session = await auth();
+  if (!session?.user?.id || (session.user as { role?: string }).role !== 'STUDENT') {
+    return { error: 'Unauthorized: Student access required.' };
+  }
+
+  const parsed = StudentModelSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message || 'Invalid working model details.' };
+  }
+
+  const userId = session.user.id;
+
+  try {
+    const { activeGroup, studentGroupIds } = await resolveStudentGroupContext(userId, session.user.email);
+    if (!activeGroup) {
+      return { error: 'You are not assigned to a project group yet. Please contact the Project Committee.' };
+    }
+
+    const allStudentNames = activeGroup.members
+      .map((m) => `${m.student.name} (${m.student.roll})`)
+      .join(', ');
+
+    const baseData = {
+      title: parsed.data.title.trim(),
+      platform: parsed.data.platform.trim(),
+      objective: parsed.data.objective.trim(),
+      functionality: parsed.data.functionality.trim(),
+      componentsUsed: parsed.data.componentsUsed.trim(),
+      simulationResults: parsed.data.simulationResults?.trim() || null,
+      demoUrl: parsed.data.demoUrl?.trim() || null,
+      supervisorName: activeGroup.supervisor?.name || 'Supervisor',
+      groupId: activeGroup.id,
+      batchId: activeGroup.batchId,
+      studentNames: allStudentNames || null,
+      taggedTopicIds: activeGroup.topic?.id ? [activeGroup.topic.id] : [],
+    };
+
+    if (parsed.data.id) {
+      const existing = await prisma.workingModel.findUnique({ where: { id: parsed.data.id } });
+      const inSameGroup = Boolean(existing?.groupId && studentGroupIds.includes(existing.groupId));
+      if (!existing || (existing.ownerUserId !== userId && !inSameGroup)) {
+        return { error: 'Forbidden: You can only edit Working Model entries belonging to your own group.' };
+      }
+      await prisma.workingModel.update({ where: { id: parsed.data.id }, data: baseData });
+    } else {
+      await prisma.workingModel.create({ data: { ...baseData, ownerUserId: userId } });
+    }
+
+    revalidatePath('/student/models');
+    revalidatePath('/faculty/models');
+    revalidatePath('/admin/showcase');
+    revalidatePath('/admin/showcase/models');
+
+    return {
+      success: true,
+      message: `Working model confirmed and synced with Group ${activeGroup.number} & Supervisor ${activeGroup.supervisor?.name || ''}.`,
+    };
+  } catch (err) {
+    return { error: `Failed to save Working Model: ${(err as Error).message}` };
+  }
+}
+
+export async function deleteStudentModelAction(id: string) {
+  const session = await auth();
+  if (!session?.user?.id || (session.user as { role?: string }).role !== 'STUDENT') {
+    return { error: 'Unauthorized: Student access required.' };
+  }
+
+  try {
+    const existing = await prisma.workingModel.findUnique({ where: { id } });
+    if (!existing || existing.ownerUserId !== session.user.id) {
+      return { error: 'Forbidden: You can only delete Working Model entries you created.' };
+    }
+
+    await prisma.workingModel.delete({ where: { id } });
+    revalidatePath('/student/models');
+    revalidatePath('/faculty/models');
+    revalidatePath('/admin/showcase');
+    revalidatePath('/admin/showcase/models');
+    return { success: true, message: 'Working model entry removed.' };
+  } catch (err) {
+    return { error: `Failed to delete Working Model: ${(err as Error).message}` };
   }
 }

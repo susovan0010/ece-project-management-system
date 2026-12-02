@@ -135,17 +135,27 @@ export async function getMyPublicationsAction() {
       const visible = allPubs
         .map((p) => {
           const isOwner = p.ownerUserId === userId;
+          const studentGroupIds = (student?.groups || [])
+            .map((gm) => gm.groupId || gm.group?.id)
+            .filter((id): id is string => Boolean(id));
+          // If a publication is explicitly tagged to a groupId, only members of that exact group (or co-authors) see it
+          const isTaggedToStudentGroup = Boolean(p.groupId && studentGroupIds.includes(p.groupId));
           const isStudentCoAuthor = doesAuthorListMatchName(p.authors, studentName);
+          if (p.groupId && !isOwner && !isTaggedToStudentGroup && !isStudentCoAuthor) {
+            return null;
+          }
           const isSupervisorPub =
-            Boolean(supervisorId && p.ownerUserId === supervisorId) ||
-            Boolean(supervisorName && doesAuthorListMatchName(p.authors, supervisorName));
+            (!p.groupId && Boolean(supervisorId && p.ownerUserId === supervisorId)) ||
+            (!p.groupId && Boolean(supervisorName && doesAuthorListMatchName(p.authors, supervisorName)));
 
-          if (!isOwner && !isStudentCoAuthor && !isSupervisorPub) return null;
+          if (!isOwner && !isTaggedToStudentGroup && !isStudentCoAuthor && !isSupervisorPub) return null;
 
           const matchTag = isOwner
             ? 'Added by You'
             : isStudentCoAuthor
             ? 'Matched by Author Name'
+            : isTaggedToStudentGroup
+            ? `Group ${activeMembership?.group?.number || ''} Publication`
             : `Supervisor (${supervisorName})`;
 
           const taggedTopic =
@@ -220,11 +230,14 @@ export async function getMyPublicationsAction() {
         .map((g) => [g.id, g.topic!])
     );
 
+    const supervisedGroupIds = new Set(supervisedGroups.map((g) => g.id));
+
     const visible = allPubs
       .map((p) => {
         const isOwner = p.ownerUserId === userId;
         const isMatchedAuthor = doesAuthorListMatchName(p.authors, user.name);
-        if (!isOwner && !isMatchedAuthor) return null;
+        const isSupervisedGroupPub = Boolean(p.groupId && supervisedGroupIds.has(p.groupId));
+        if (!isOwner && !isMatchedAuthor && !isSupervisedGroupPub) return null;
 
         const taggedTopic =
           (p.topicId ? topicById.get(p.topicId) : null) ||
@@ -234,7 +247,11 @@ export async function getMyPublicationsAction() {
         return {
           ...p,
           canDelete: isOwner,
-          matchTag: isOwner ? 'Your Portfolio' : 'Matched by Author Name (Student/Co-Author)',
+          matchTag: isOwner
+            ? 'Your Portfolio'
+            : isMatchedAuthor
+            ? 'Matched by Author Name (Student/Co-Author)'
+            : 'Tagged Supervised Group',
           linkedTopicId: p.topicId || taggedTopic?.id || null,
           linkedTopicCode: taggedTopic?.code || null,
           linkedTopicTitle: taggedTopic?.title || null,
