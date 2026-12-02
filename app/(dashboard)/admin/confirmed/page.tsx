@@ -34,13 +34,13 @@ interface TopicRow {
   status: 'DRAFT' | 'CONFIRMED' | 'ALLOTTED' | 'ARCHIVED';
   editUnlockedByAdmin?: boolean;
   description: string | null;
-  proposer: { id: string; name: string; email: string } | null;
+  proposer: { id: string; name: string; email: string; maxGroupLoad?: number } | null;
   sdgs: Array<{ sdgId: number; target: string | null; sdg: { title: string } }>;
   attributes: Array<{ level: number; attribute: { code: string; kind: string; title: string } }>;
   groups: Array<{
     id: string;
     number: number;
-    supervisor?: { id: string; name: string; email: string } | null;
+    supervisor?: { id: string; name: string; email: string; maxGroupLoad?: number } | null;
   }>;
 }
 
@@ -179,19 +179,20 @@ export default function AdminConfirmedTopicsPage() {
   async function handleExportCsv() {
     setExporting('csv');
     setError(null);
-    const res = await exportStudentTopicsDataAction();
+    const res = await exportStudentTopicsDataAction(sortBy);
     if (res.error || !res.rows) {
       setError(res.error || 'Failed to export CSV');
       setExporting(null);
       return;
     }
 
+    const batchLabel = res.batchId || String(new Date().getFullYear());
     const csvData = Papa.unparse(res.rows);
     const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `HITK_ECE_Confirmed_Capstone_Topics_${new Date().getFullYear()}.csv`);
+    link.setAttribute('download', `HITK_ECE_Confirmed_Capstone_Topics_Batch_${batchLabel}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -204,13 +205,14 @@ export default function AdminConfirmedTopicsPage() {
   async function handleExportExcel() {
     setExporting('xlsx');
     setError(null);
-    const res = await exportStudentTopicsDataAction();
+    const res = await exportStudentTopicsDataAction(sortBy);
     if (res.error || !res.rows) {
       setError(res.error || 'Failed to export Excel');
       setExporting(null);
       return;
     }
 
+    const batchLabel = res.batchId || String(new Date().getFullYear());
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'HITK ECE Project Committee';
     workbook.created = new Date();
@@ -227,10 +229,10 @@ export default function AdminConfirmedTopicsPage() {
     titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
     titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
 
-    // Subtitle Row
+    // Subtitle Row (with active Batch Number)
     sheet.mergeCells('A2:I2');
     const subCell = sheet.getCell('A2');
-    subCell.value = `Department of Electronics & Communication Engineering — Approved Capstone Topic Catalogue (${new Date().getFullYear()})`;
+    subCell.value = `Department of Electronics & Communication Engineering — Approved Capstone Topic Catalogue (Batch: ${batchLabel})`;
     subCell.font = { name: 'Calibri', size: 11, italic: true, color: { argb: 'FFFFFFFF' } };
     subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E40AF' } };
     subCell.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -256,12 +258,16 @@ export default function AdminConfirmedTopicsPage() {
 
     // Populate data
     res.rows.forEach((r) => {
+      const supLabel =
+        r.supervisorCapacity != null
+          ? `${r.supervisor} (Capacity: ${r.supervisorCapacity})`
+          : r.supervisor;
       sheet.addRow([
         r.code,
         r.title,
         r.category,
         r.source,
-        r.supervisor,
+        supLabel,
         r.domain,
         r.sdgs,
         r.complexityWp,
@@ -287,7 +293,7 @@ export default function AdminConfirmedTopicsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `HITK_ECE_Capstone_Catalogue_${new Date().getFullYear()}.xlsx`);
+    link.setAttribute('download', `HITK_ECE_Capstone_Catalogue_Batch_${batchLabel}.xlsx`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -390,7 +396,7 @@ export default function AdminConfirmedTopicsPage() {
               <h3 class="title">${r.title}</h3>
               <div class="meta">
                 <span><strong>Assigned Supervisor:</strong></span>
-                <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1.5px solid ${supColor.border};">${r.supervisor}</span>
+                <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1.5px solid ${supColor.border};">${r.supervisor}${r.supervisorCapacity != null ? ` &bull; Capacity: ${r.supervisorCapacity}` : ''}</span>
                 <span>|</span>
                 <span><strong>Domain:</strong> ${r.domain}</span>
               </div>
@@ -790,11 +796,18 @@ export default function AdminConfirmedTopicsPage() {
                                 const sup = t.proposer || t.groups?.[0]?.supervisor || null;
                                 return (
                                   <>
-                                    <div className="font-semibold text-slate-800">
-                                      {sup?.name || 'Department Committee'}
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-semibold text-slate-800">
+                                        {sup?.name || 'Department Committee'}
+                                      </span>
+                                      {sup && (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                          Cap: {sup.maxGroupLoad ?? 2}
+                                        </span>
+                                      )}
                                     </div>
                                     {sup?.email && (
-                                      <div className="text-[11px] text-slate-400">{sup.email}</div>
+                                      <div className="text-[11px] text-slate-400 mt-0.5">{sup.email}</div>
                                     )}
                                   </>
                                 );

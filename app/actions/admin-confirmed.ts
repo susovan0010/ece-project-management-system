@@ -104,7 +104,7 @@ export async function getAdminConfirmedTopicsAction(params?: {
             : { code: 'asc' },
         include: {
           proposer: {
-            select: { id: true, name: true, email: true },
+            select: { id: true, name: true, email: true, maxGroupLoad: true },
           },
           sdgs: {
             include: { sdg: true },
@@ -116,7 +116,7 @@ export async function getAdminConfirmedTopicsAction(params?: {
             select: {
               id: true,
               number: true,
-              supervisor: { select: { id: true, name: true, email: true } },
+              supervisor: { select: { id: true, name: true, email: true, maxGroupLoad: true } },
             },
           },
         },
@@ -223,7 +223,7 @@ export async function exportStudentTopicsDataAction(
           : { code: 'asc' },
       include: {
         proposer: {
-          select: { name: true, email: true },
+          select: { name: true, email: true, maxGroupLoad: true },
         },
         sdgs: {
           include: { sdg: true },
@@ -239,6 +239,7 @@ export async function exportStudentTopicsDataAction(
     // Rule 2 & Decision 5: Never include student personal data.
     const sanitizedRows = topics.map((t) => {
       const supervisorName = t.proposer?.name || 'Department Committee';
+      const supervisorCapacity = t.proposer ? (t.proposer.maxGroupLoad ?? 2) : null;
       const sdgList = t.sdgs.map((s) => `SDG ${s.sdgId} (${s.target || 'General'})`).join('; ');
       const effectiveAttrs =
         t.attributes && t.attributes.length > 0
@@ -261,6 +262,7 @@ export async function exportStudentTopicsDataAction(
         category: sanitizeCellForCsv(t.category),
         source: sanitizeCellForCsv(t.source === 'UG_RESEARCH' ? 'UG Research' : t.source),
         supervisor: sanitizeCellForCsv(supervisorName),
+        supervisorCapacity,
         domain: sanitizeCellForCsv(t.domain || 'General ECE'),
         organization: sanitizeCellForCsv(t.organization || 'HITK Department of ECE'),
         sdgs: sanitizeCellForCsv(sdgList || 'None Specified'),
