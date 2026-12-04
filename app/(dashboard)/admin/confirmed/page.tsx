@@ -325,6 +325,9 @@ export default function AdminConfirmedTopicsPage() {
     }
 
     const batchLabel = res.batchId || '2026-2028';
+    const totalCap = res.totalSubmittedCapacity ?? 0;
+    const totalSupCount = res.submittedSupervisorsCount ?? 0;
+    const supervisorSummary = res.supervisorSummary || [];
     const supervisorPalette = [
       { border: '#2563eb', bg: '#eff6ff', text: '#1e40af' },
       { border: '#0d9488', bg: '#f0fdfa', text: '#115e59' },
@@ -358,6 +361,20 @@ export default function AdminConfirmedTopicsPage() {
             .header h2 { margin: 4px 0 0; font-size: 14px; color: #3b82f6; }
             .header p { margin: 4px 0 0; font-size: 11px; color: #64748b; font-weight: 600; }
             .legend { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; border-radius: 6px; font-size: 10px; margin-bottom: 20px; display: flex; justify-content: space-around; }
+            .front-page { page-break-after: always; }
+            .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0; }
+            .kpi-card { background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; text-align: center; }
+            .kpi-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; }
+            .kpi-value { font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 4px; }
+            .kpi-sub { font-size: 10px; color: #64748b; margin-top: 2px; }
+            .cap-explainer { background: #eff6ff; border: 1.5px solid #93c5fd; border-left: 5px solid #2563eb; border-radius: 8px; padding: 12px 14px; margin: 16px 0; }
+            .cap-explainer h3 { margin: 0 0 6px; font-size: 12px; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.04em; }
+            .cap-explainer p { margin: 0; font-size: 11px; color: #1e293b; line-height: 1.55; }
+            .summary-table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 11px; }
+            .summary-table th { background: #1e293b; color: #ffffff; text-align: left; padding: 7px 10px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
+            .summary-table td { border-bottom: 1px solid #e2e8f0; padding: 6px 10px; color: #1e293b; }
+            .summary-table tr:nth-child(even) td { background: #f8fafc; }
+            .summary-table tfoot td { background: #e0e7ff; font-weight: 800; color: #1e1b4b; border-top: 2px solid #4338ca; padding: 8px 10px; }
             .topic-card { border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; page-break-inside: avoid; background: #ffffff; }
             .topic-card-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
             .code { font-weight: bold; font-family: monospace; color: #1d4ed8; font-size: 13px; }
@@ -377,10 +394,78 @@ export default function AdminConfirmedTopicsPage() {
           <div class="no-print" style="margin-bottom: 15px; text-align: right;">
             <button onclick="window.print()" style="padding: 8px 16px; background: #2563eb; color: white; border: none; border-radius: 4px; font-weight: bold; cursor: pointer;">Print / Save as PDF</button>
           </div>
+          <div class="front-page">
+            <div class="header">
+              <h1>Heritage Institute of Technology, Kolkata</h1>
+              <h2>Department of Electronics and Communication Engineering</h2>
+              <p>Official Approved Capstone Project Topic Catalogue — B.Tech ECE (${batchLabel})</p>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">Participating Supervisors</div>
+                <div class="kpi-value">${totalSupCount}</div>
+                <div class="kpi-sub">Supervisors who submitted topics</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Total Projects Offered</div>
+                <div class="kpi-value">${res.rows.length}</div>
+                <div class="kpi-sub">Approved topics in catalogue</div>
+              </div>
+              <div class="kpi-card" style="background: #eef2ff; border-color: #818cf8;">
+                <div class="kpi-label" style="color: #3730a3;">Total Group Capacity</div>
+                <div class="kpi-value" style="color: #312e81;">${totalCap}</div>
+                <div class="kpi-sub" style="color: #4338ca;">Sum of individual supervisor caps</div>
+              </div>
+            </div>
+
+            <div class="cap-explainer">
+              <h3>Understanding Supervisor Capacity (Cap)</h3>
+              <p>
+                A faculty supervisor may offer multiple project topics (for example, 4 or 5 topics) in this catalogue to give students a broader choice of research and engineering domains. However, each supervisor has an approved <strong>Group Capacity (Cap)</strong> (for example, <strong>Cap: 3</strong>). This means that out of all the topics offered by that supervisor, they will accept and supervise <strong>at most that number of student groups</strong> (e.g., 3 groups). The <strong>Total Group Capacity (${totalCap} Groups)</strong> is the sum of the individual capacities of the <strong>${totalSupCount} participating supervisors</strong> listed below.
+              </p>
+            </div>
+
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th style="width: 40px;">#</th>
+                  <th>Supervisor Name</th>
+                  <th style="text-align: center;">Projects Offered</th>
+                  <th style="text-align: center;">Supervisor Capacity (Cap)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${supervisorSummary
+                  .map((s, idx) => {
+                    const supColor = supervisorColorMap.get(s.name.trim()) || supervisorPalette[0];
+                    return `
+                      <tr>
+                        <td>${idx + 1}</td>
+                        <td>
+                          <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1px solid ${supColor.border};">${s.name}</span>
+                        </td>
+                        <td style="text-align: center; font-weight: 600;">${s.topicsCount}</td>
+                        <td style="text-align: center; font-weight: 700;">${s.capacity}</td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="2">Total (${totalSupCount} Participating Supervisors)</td>
+                  <td style="text-align: center;">${res.rows.length} Projects</td>
+                  <td style="text-align: center;">${totalCap} Groups</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
           <div class="header">
-            <h1>Heritage Institute of Technology, Kolkata</h1>
-            <h2>Department of Electronics and Communication Engineering</h2>
-            <p>Official Approved Capstone Project Topic Catalogue — B.Tech ECE (${batchLabel})</p>
+            <h1>Approved Project Topics — Detailed Catalogue</h1>
+            <h2>Department of Electronics and Communication Engineering, HITK</h2>
+            <p>B.Tech ECE (${batchLabel}) &bull; Total Topics: ${res.rows.length} &bull; Participating Supervisors: ${totalSupCount} &bull; Total Capacity: ${totalCap} Groups</p>
           </div>
           <div class="legend">
             <div><strong>Total Topics:</strong> ${res.rows.length}</div>

@@ -126,10 +126,7 @@ export async function getAdminConfirmedTopicsAction(params?: {
       prisma.topic.count({ where: { status: TopicStatus.ALLOTTED } }),
       prisma.topic.count({ where: { status: TopicStatus.ARCHIVED } }),
       prisma.topic.findMany({
-        where: {
-          status: { in: [TopicStatus.CONFIRMED, TopicStatus.ALLOTTED] },
-          ...(deletedTopicIds.length > 0 ? { id: { notIn: deletedTopicIds } } : {}),
-        },
+        where,
         select: {
           proposer: {
             select: { id: true, maxGroupLoad: true },
@@ -255,7 +252,7 @@ export async function exportStudentTopicsDataAction(
           : { code: 'asc' },
       include: {
         proposer: {
-          select: { name: true, email: true, maxGroupLoad: true },
+          select: { id: true, name: true, email: true, maxGroupLoad: true },
         },
         sdgs: {
           include: { sdg: true },
@@ -265,6 +262,30 @@ export async function exportStudentTopicsDataAction(
         },
       },
     });
+
+    // Compute unique participating supervisors and their total capacity
+    const supervisorSummaryMap = new Map<
+      string,
+      { name: string; capacity: number; topicsCount: number }
+    >();
+    for (const t of topics) {
+      const supId = t.proposer?.id || `name:${t.proposer?.name || 'Department Committee'}`;
+      const supName = t.proposer?.name || 'Department Committee';
+      const supCap = t.proposer ? (t.proposer.maxGroupLoad ?? 2) : 0;
+      const existing = supervisorSummaryMap.get(supId);
+      if (existing) {
+        existing.topicsCount += 1;
+      } else {
+        supervisorSummaryMap.set(supId, {
+          name: supName,
+          capacity: supCap,
+          topicsCount: 1,
+        });
+      }
+    }
+    const supervisorSummary = Array.from(supervisorSummaryMap.values());
+    const totalSubmittedCapacity = supervisorSummary.reduce((sum, s) => sum + s.capacity, 0);
+    const submittedSupervisorsCount = supervisorSummary.length;
 
     // Transform into clean student-facing records
     // Decision 3: Supervisor name is included.
@@ -305,7 +326,14 @@ export async function exportStudentTopicsDataAction(
       };
     });
 
-    return { rows: sanitizedRows, count: sanitizedRows.length, batchId };
+    return {
+      rows: sanitizedRows,
+      count: sanitizedRows.length,
+      batchId,
+      totalSubmittedCapacity,
+      submittedSupervisorsCount,
+      supervisorSummary,
+    };
   } catch (err) {
     return { error: `Failed to generate export data: ${(err as Error).message}` };
   }
