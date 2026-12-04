@@ -20,6 +20,11 @@ import {
   updateTopicStatusAction,
   toggleTopicEditableByAdminAction,
 } from '../app/actions/admin-confirmed';
+import {
+  generateCatalogueShareLinkAction,
+  revokeCatalogueShareLinkAction,
+  validateCatalogueShareToken,
+} from '../app/actions/catalogue-share';
 import { sanitizeCellForCsv } from '../lib/csv-sanitize';
 import { prisma } from '../lib/prisma';
 import { auth } from '@/auth';
@@ -168,5 +173,40 @@ describe('Admin Confirmed Topics: Export Attribution & Zero-PII Compliance', () 
     expect(res.error).toBeUndefined();
     expect(res.totalSubmittedCapacity).toBe(5);
     expect(res.submittedSupervisorsCount).toBe(2);
+  });
+
+  it('generates, validates, and revokes cryptographic catalogue share tokens (Admin only)', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'faculty-1', role: 'FACULTY' },
+    } as any);
+    const denied = await generateCatalogueShareLinkAction('TOPIC');
+    expect(denied.error).toContain('Unauthorized');
+
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', role: 'ADMIN', name: 'Prof. Admin' },
+    } as any);
+    let storedSetting: any = null;
+    vi.spyOn(prisma.setting, 'upsert').mockImplementation((async ({ create }: any) => {
+      storedSetting = { key: 'APPROVED_CATALOGUE_SHARE_LINK', value: create.value };
+      return storedSetting;
+    }) as any);
+    vi.spyOn(prisma.setting, 'findUnique').mockImplementation((async () => storedSetting) as any);
+    vi.spyOn(prisma.auditLog, 'create').mockResolvedValue({} as any);
+
+    const gen = await generateCatalogueShareLinkAction('SUPERVISOR');
+    expect(gen.success).toBe(true);
+    expect(gen.token).toHaveLength(64);
+
+    const validCheck = await validateCatalogueShareToken(gen.token!);
+    expect(validCheck.valid).toBe(true);
+    expect(validCheck.sortBy).toBe('SUPERVISOR');
+
+    const badCheck = await validateCatalogueShareToken('0'.repeat(64));
+    expect(badCheck.valid).toBe(false);
+
+    const rev = await revokeCatalogueShareLinkAction();
+    expect(rev.success).toBe(true);
+    const afterRevoke = await validateCatalogueShareToken(gen.token!);
+    expect(afterRevoke.valid).toBe(false);
   });
 });

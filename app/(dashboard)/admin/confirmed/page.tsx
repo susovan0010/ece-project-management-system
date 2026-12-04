@@ -11,6 +11,11 @@ import {
   toggleTopicEditableByAdminAction,
 } from '@/app/actions/admin-confirmed';
 import {
+  getCatalogueShareStatusAction,
+  generateCatalogueShareLinkAction,
+  revokeCatalogueShareLinkAction,
+} from '@/app/actions/catalogue-share';
+import {
   getArchivedProjectsAction,
   completeAndArchiveTopicAction,
   reactivateArchivedTopicAction,
@@ -68,6 +73,13 @@ export default function AdminConfirmedTopicsPage() {
   const [submittedSupervisorsCount, setSubmittedSupervisorsCount] = useState(0);
   const [counts, setCounts] = useState({ confirmed: 0, draft: 0, allotted: 0, archived: 0 });
 
+  // Shareable Catalogue Link State
+  const [showSharePanel, setShowSharePanel] = useState(false);
+  const [shareActive, setShareActive] = useState(false);
+  const [shareToken, setShareToken] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [copiedType, setCopiedType] = useState<'portal' | 'token' | null>(null);
+
   // Export progress
   const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'pdf' | null>(null);
 
@@ -77,7 +89,7 @@ export default function AdminConfirmedTopicsPage() {
   async function loadTopics(currentPage = page) {
     setLoading(true);
     setError(null);
-    const [res, archiveRes, reqRes] = await Promise.all([
+    const [res, archiveRes, reqRes, shareRes] = await Promise.all([
       getAdminConfirmedTopicsAction({
         query,
         category,
@@ -89,7 +101,13 @@ export default function AdminConfirmedTopicsPage() {
       }),
       getArchivedProjectsAction(),
       getTopicDeleteRequestsAction(),
+      getCatalogueShareStatusAction(),
     ]);
+
+    if (shareRes && !shareRes.error) {
+      setShareActive(shareRes.active);
+      setShareToken(shareRes.token);
+    }
 
     if (res.error) {
       setError(res.error);
@@ -305,250 +323,45 @@ export default function AdminConfirmedTopicsPage() {
   }
 
   // ----------------------------------------------------
-  // Export 3: Printable HTML / PDF Window
+  // Export 3: Shareable Printable Catalogue Page (/catalogue)
   // ----------------------------------------------------
-  async function handlePrintCatalogue() {
-    setExporting('pdf');
+  function handlePrintCatalogue() {
+    window.open(`/catalogue?sortBy=${sortBy}&autoprint=1`, '_blank', 'noopener,noreferrer');
+  }
+
+  async function handleGenerateShareLink() {
+    setShareBusy(true);
     setError(null);
-    const res = await exportStudentTopicsDataAction(sortBy);
-    if (res.error || !res.rows) {
-      setError(res.error || 'Failed to generate print catalogue');
-      setExporting(null);
-      return;
+    const res = await generateCatalogueShareLinkAction(sortBy);
+    setShareBusy(false);
+    if (res.error) {
+      setError(res.error);
+    } else if (res.token) {
+      setShareActive(true);
+      setShareToken(res.token);
+      setSuccessMsg('Shareable catalogue link generated. Anyone with this link can view & print the read-only catalogue.');
     }
+  }
 
-    const printWin = window.open('', '_blank');
-    if (!printWin) {
-      setError('Please allow popups to open the print catalogue.');
-      setExporting(null);
-      return;
+  async function handleRevokeShareLink() {
+    setShareBusy(true);
+    setError(null);
+    const res = await revokeCatalogueShareLinkAction();
+    setShareBusy(false);
+    if (res.error) {
+      setError(res.error);
+    } else {
+      setShareActive(false);
+      setShareToken(null);
+      setSuccessMsg('Shareable catalogue link revoked. Previous secret links are now disabled.');
     }
+  }
 
-    const batchLabel = res.batchId || '2026-2028';
-    const totalCap = res.totalSubmittedCapacity ?? 0;
-    const totalSupCount = res.submittedSupervisorsCount ?? 0;
-    const supervisorSummary = res.supervisorSummary || [];
-    const halfIdx = Math.ceil(supervisorSummary.length / 2);
-    const leftSupervisors = supervisorSummary.slice(0, halfIdx);
-    const rightSupervisors = supervisorSummary.slice(halfIdx);
-    const supervisorPalette = [
-      { border: '#2563eb', bg: '#eff6ff', text: '#1e40af' },
-      { border: '#0d9488', bg: '#f0fdfa', text: '#115e59' },
-      { border: '#7c3aed', bg: '#f5f3ff', text: '#5b21b6' },
-      { border: '#d97706', bg: '#fffbeb', text: '#92400e' },
-      { border: '#db2777', bg: '#fdf2f8', text: '#9d174d' },
-      { border: '#059669', bg: '#ecfdf5', text: '#065f46' },
-      { border: '#4f46e5', bg: '#eef2ff', text: '#3730a3' },
-      { border: '#dc2626', bg: '#fef2f2', text: '#991b1b' },
-    ];
-    const supervisorColorMap = new Map<string, (typeof supervisorPalette)[number]>();
-    let paletteIdx = 0;
-    for (const r of res.rows) {
-      const supKey = (r.supervisor || 'Department Committee').trim();
-      if (!supervisorColorMap.has(supKey)) {
-        supervisorColorMap.set(supKey, supervisorPalette[paletteIdx % supervisorPalette.length]);
-        paletteIdx++;
-      }
-    }
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>HITK ECE Capstone Project Catalogue (${batchLabel})</title>
-          <style>
-            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 30px; color: #1e293b; line-height: 1.4; font-size: 12px; }
-            .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 15px; margin-bottom: 20px; }
-            .header h1 { margin: 0; font-size: 18px; color: #0f172a; text-transform: uppercase; }
-            .header h2 { margin: 4px 0 0; font-size: 14px; color: #3b82f6; }
-            .header p { margin: 4px 0 0; font-size: 11px; color: #64748b; font-weight: 600; }
-            .legend { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; border-radius: 6px; font-size: 10px; margin-bottom: 20px; display: flex; justify-content: space-around; }
-            .front-page { page-break-after: always; }
-            .supervisor-page { page-break-after: always; }
-            .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 22px 0; }
-            .kpi-card { background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 16px 14px; text-align: center; }
-            .kpi-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; }
-            .kpi-value { font-size: 26px; font-weight: 800; color: #0f172a; margin-top: 6px; }
-            .kpi-sub { font-size: 10.5px; color: #64748b; margin-top: 4px; }
-            .cap-explainer { background: #eff6ff; border: 1.5px solid #93c5fd; border-left: 5px solid #2563eb; border-radius: 8px; padding: 16px 18px; margin: 20px 0; }
-            .cap-explainer h3 { margin: 0 0 8px; font-size: 13px; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.04em; }
-            .cap-explainer p { margin: 0; font-size: 11.5px; color: #1e293b; line-height: 1.65; }
-            .two-col-tables { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; margin-top: 10px; }
-            .summary-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
-            .summary-table th { background: #1e293b; color: #ffffff; text-align: left; padding: 5px 6px; font-size: 9px; text-transform: uppercase; letter-spacing: 0.03em; }
-            .summary-table td { border-bottom: 1px solid #e2e8f0; padding: 3.5px 6px; color: #1e293b; }
-            .summary-table tr:nth-child(even) td { background: #f8fafc; }
-            .summary-total-bar { margin-top: 10px; background: #e0e7ff; border: 1.5px solid #4338ca; border-radius: 6px; padding: 7px 12px; display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 800; color: #1e1b4b; }
-            .topic-card { border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; page-break-inside: avoid; background: #ffffff; }
-            .topic-card-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
-            .code { font-weight: bold; font-family: monospace; color: #1d4ed8; font-size: 13px; }
-            .category { font-weight: bold; font-size: 10px; padding: 2px 6px; border-radius: 4px; background: #e2e8f0; }
-            .title { font-weight: bold; font-size: 13px; margin: 0 0 6px; color: #0f172a; }
-            .meta { font-size: 10.5px; color: #475569; margin-bottom: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-            .supervisor-pill { display: inline-block; padding: 2px 8px; border-radius: 5px; font-weight: 700; font-size: 10.5px; }
-            .desc { font-size: 11px; color: #334155; text-align: justify; margin: 6px 0; }
-            .tags { font-size: 10px; font-weight: bold; color: #4338ca; }
-            @media print {
-              body { margin: 15mm; }
-              .no-print { display: none; }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="no-print" style="margin-bottom: 15px; text-align: right;">
-            <button onclick="window.print()" style="padding: 8px 16px; background: #2563eb; color: white; border: none; border-radius: 4px; font-weight: bold; cursor: pointer;">Print / Save as PDF</button>
-          </div>
-          <div class="front-page">
-            <div class="header">
-              <h1>Heritage Institute of Technology, Kolkata</h1>
-              <h2>Department of Electronics and Communication Engineering</h2>
-              <p>Official Approved Capstone Project Topic Catalogue — B.Tech ECE (${batchLabel})</p>
-            </div>
-
-            <div class="kpi-grid">
-              <div class="kpi-card">
-                <div class="kpi-label">Participating Supervisors</div>
-                <div class="kpi-value">${totalSupCount}</div>
-                <div class="kpi-sub">Supervisors who submitted topics</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-label">Total Projects Offered</div>
-                <div class="kpi-value">${res.rows.length}</div>
-                <div class="kpi-sub">Approved topics in catalogue</div>
-              </div>
-              <div class="kpi-card" style="background: #eef2ff; border-color: #818cf8;">
-                <div class="kpi-label" style="color: #3730a3;">Total Group Capacity</div>
-                <div class="kpi-value" style="color: #312e81;">${totalCap}</div>
-                <div class="kpi-sub" style="color: #4338ca;">Sum of individual supervisor caps</div>
-              </div>
-            </div>
-
-            <div class="cap-explainer">
-              <h3>Understanding Supervisor Capacity (Cap)</h3>
-              <p>
-                A faculty supervisor may offer multiple project topics (for example, 4 or 5 topics) in this catalogue to give students a broader choice of research and engineering domains. However, each supervisor has an approved <strong>Group Capacity (Cap)</strong> (for example, <strong>Cap: 3</strong>). This means that out of all the topics offered by that supervisor, they will accept and supervise <strong>at most that number of student groups</strong> (e.g., 3 groups).
-              </p>
-              <p style="margin-top: 8px;">
-                The <strong>Total Group Capacity (${totalCap} Groups)</strong> is the summation of the individual capacities of the <strong>${totalSupCount} participating supervisors</strong> who have submitted topics in this catalogue (listed in full on the next page).
-              </p>
-            </div>
-          </div>
-
-          <div class="supervisor-page">
-            <div class="header" style="padding-bottom: 10px; margin-bottom: 10px;">
-              <h1 style="font-size: 15px;">Supervisor-Wise Capacity &amp; Topic Distribution</h1>
-              <p>B.Tech ECE (${batchLabel}) &bull; ${totalSupCount} Participating Supervisors &bull; ${res.rows.length} Projects Offered &bull; Total Capacity: ${totalCap} Groups</p>
-            </div>
-
-            <div class="two-col-tables">
-              <table class="summary-table">
-                <thead>
-                  <tr>
-                    <th style="width: 24px;">#</th>
-                    <th>Supervisor Name</th>
-                    <th style="text-align: center; width: 46px;">Topics</th>
-                    <th style="text-align: center; width: 38px;">Cap</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${leftSupervisors
-                    .map((s, idx) => {
-                      const supColor = supervisorColorMap.get(s.name.trim()) || supervisorPalette[0];
-                      return `
-                        <tr>
-                          <td>${idx + 1}</td>
-                          <td>
-                            <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1px solid ${supColor.border}; font-size: 9px; padding: 1px 5px;">${s.name}</span>
-                          </td>
-                          <td style="text-align: center; font-weight: 600;">${s.topicsCount}</td>
-                          <td style="text-align: center; font-weight: 700;">${s.capacity}</td>
-                        </tr>
-                      `;
-                    })
-                    .join('')}
-                </tbody>
-              </table>
-
-              <table class="summary-table">
-                <thead>
-                  <tr>
-                    <th style="width: 24px;">#</th>
-                    <th>Supervisor Name</th>
-                    <th style="text-align: center; width: 46px;">Topics</th>
-                    <th style="text-align: center; width: 38px;">Cap</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${rightSupervisors
-                    .map((s, idx) => {
-                      const supColor = supervisorColorMap.get(s.name.trim()) || supervisorPalette[0];
-                      return `
-                        <tr>
-                          <td>${halfIdx + idx + 1}</td>
-                          <td>
-                            <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1px solid ${supColor.border}; font-size: 9px; padding: 1px 5px;">${s.name}</span>
-                          </td>
-                          <td style="text-align: center; font-weight: 600;">${s.topicsCount}</td>
-                          <td style="text-align: center; font-weight: 700;">${s.capacity}</td>
-                        </tr>
-                      `;
-                    })
-                    .join('')}
-                </tbody>
-              </table>
-            </div>
-
-            <div class="summary-total-bar">
-              <span>Total: ${totalSupCount} Participating Supervisors</span>
-              <span>${res.rows.length} Projects Offered</span>
-              <span>Total Group Capacity: ${totalCap} Groups</span>
-            </div>
-          </div>
-
-          <div class="header">
-            <h1>Approved Project Topics — Detailed Catalogue</h1>
-            <h2>Department of Electronics and Communication Engineering, HITK</h2>
-            <p>B.Tech ECE (${batchLabel}) &bull; Total Topics: ${res.rows.length} &bull; Participating Supervisors: ${totalSupCount} &bull; Total Capacity: ${totalCap} Groups</p>
-          </div>
-          <div class="legend">
-            <div><strong>Total Topics:</strong> ${res.rows.length}</div>
-            <div><strong>NBA Compliance:</strong> Washington Accord WP & WK Mapped</div>
-            <div><strong>UN SDGs:</strong> Targets 1 through 17 Addressed</div>
-          </div>
-          ${res.rows
-            .map((r) => {
-              const supKey = (r.supervisor || 'Department Committee').trim();
-              const supColor = supervisorColorMap.get(supKey) || supervisorPalette[0];
-              return `
-            <div class="topic-card" style="border: 2px solid ${supColor.border}; border-left: 6px solid ${supColor.border};">
-              <div class="topic-card-header">
-                <span class="code">${r.code}</span>
-                <span class="category">${r.category} | ${r.source}</span>
-              </div>
-              <h3 class="title">${r.title}</h3>
-              <div class="meta">
-                <span><strong>Assigned Supervisor:</strong></span>
-                <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1.5px solid ${supColor.border};">${r.supervisor}${r.supervisorCapacity != null ? ` &bull; Capacity: ${r.supervisorCapacity}` : ''}</span>
-                <span>|</span>
-                <span><strong>Domain:</strong> ${r.domain}</span>
-              </div>
-              <p class="desc">${r.description}</p>
-              <div class="tags">
-                <span><strong>Accreditation:</strong> ${r.complexityWp}</span> &nbsp;|&nbsp;
-                <span><strong>SDG Alignment:</strong> ${r.sdgs}</span>
-              </div>
-            </div>
-          `;
-            })
-            .join('')}
-        </body>
-      </html>
-    `;
-
-    printWin.document.write(htmlContent);
-    printWin.document.close();
-    setExporting(null);
+  function handleCopyShareUrl(kind: 'portal' | 'token') {
+    const path = kind === 'portal' ? `/catalogue?sortBy=${sortBy}` : `/catalogue/${shareToken}`;
+    navigator.clipboard.writeText(`${window.location.origin}${path}`);
+    setCopiedType(kind);
+    setTimeout(() => setCopiedType(null), 2500);
   }
 
   return (
@@ -597,6 +410,16 @@ export default function AdminConfirmedTopicsPage() {
           </button>
 
           <button
+            onClick={() => setShowSharePanel((v) => !v)}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 shadow-sm transition inline-flex items-center gap-1.5"
+          >
+            <svg className="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+            </svg>
+            Share Catalogue Link
+          </button>
+
+          <button
             onClick={handlePrintCatalogue}
             disabled={exporting !== null}
             className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition inline-flex items-center gap-1.5 disabled:opacity-50"
@@ -604,10 +427,117 @@ export default function AdminConfirmedTopicsPage() {
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
             </svg>
-            {exporting === 'pdf' ? 'Preparing Print...' : 'Print Catalogue / PDF'}
+            Print Catalogue / PDF
           </button>
         </div>
       </div>
+
+      {/* Shareable Catalogue Link Panel */}
+      {showSharePanel && (
+        <div className="bg-white border border-indigo-200 rounded-2xl p-5 shadow-sm space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Shareable Approved Topic Catalogue (Read-Only &bull; Zero PII)
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Share the formatted catalogue page directly with students or faculty. Only confirmed topics,
+                supervisor capacities, and abstracts are visible—no student data or admin controls are exposed.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSharePanel(false)}
+              className="text-slate-400 hover:text-slate-600 font-bold text-sm"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Option A: Authenticated Portal Link */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="text-xs font-bold text-slate-900">
+                Option A: Portal Users Only (Login Required)
+              </div>
+              <p className="text-[11px] text-slate-600">
+                Requires an active Student, Faculty, or Admin login to open.
+              </p>
+              <div className="flex items-center gap-2 pt-1">
+                <code className="flex-1 px-2.5 py-1.5 rounded bg-white border border-slate-200 text-[11px] text-slate-700 truncate">
+                  /catalogue?sortBy={sortBy}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => handleCopyShareUrl('portal')}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold shrink-0"
+                >
+                  {copiedType === 'portal' ? 'Copied!' : 'Copy Link'}
+                </button>
+                <a
+                  href={`/catalogue?sortBy=${sortBy}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shrink-0"
+                >
+                  Open
+                </a>
+              </div>
+            </div>
+
+            {/* Option B: Revocable Secret Share Link */}
+            <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+              <div className="text-xs font-bold text-indigo-950">
+                Option B: Revocable Secret Share Link (No Login Required)
+              </div>
+              <p className="text-[11px] text-indigo-800">
+                Unlisted 256-bit token link for WhatsApp or email sharing. You can revoke or regenerate it anytime.
+              </p>
+              {shareActive && shareToken ? (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <code className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded bg-white border border-indigo-200 text-[11px] text-indigo-900 truncate">
+                    /catalogue/{shareToken}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyShareUrl('token')}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0"
+                  >
+                    {copiedType === 'token' ? 'Copied!' : 'Copy'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={shareBusy}
+                    onClick={handleGenerateShareLink}
+                    className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-800 text-xs font-semibold shrink-0 disabled:opacity-50"
+                  >
+                    Regenerate
+                  </button>
+                  <button
+                    type="button"
+                    disabled={shareBusy}
+                    onClick={handleRevokeShareLink}
+                    className="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold shrink-0 disabled:opacity-50"
+                  >
+                    Revoke
+                  </button>
+                </div>
+              ) : (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    disabled={shareBusy}
+                    onClick={handleGenerateShareLink}
+                    className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
+                  >
+                    {shareBusy ? 'Generating...' : 'Generate Secret Share Link'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Metric Counters */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">

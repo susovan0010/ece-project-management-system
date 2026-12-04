@@ -4,17 +4,11 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { Prisma, TopicSource, TopicStatus } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
-import { sanitizeCellForCsv } from '@/lib/csv-sanitize';
-import { deriveMappedPoCodes } from '@/lib/engine';
-import { evaluateRules } from '@/lib/rules';
+import { getApprovedCatalogueData } from '@/lib/catalogue';
 import {
   purgeFinallyDeletedTopics,
   readAllFinallyDeletedTopicIds,
 } from '@/app/actions/project-lifecycle';
-import {
-  readProjectInvitationState,
-  DEFAULT_INVITATION_BATCH_ID,
-} from '@/lib/project-invitation';
 
 // ----------------------------------------------------
 // 1. Get Confirmed Topics for Admin Ledger
@@ -216,124 +210,14 @@ export async function updateTopicStatusAction(topicId: string, newStatus: TopicS
 // ----------------------------------------------------
 export async function exportStudentTopicsDataAction(
   sortBy: 'TOPIC' | 'SUPERVISOR' = 'TOPIC'
-) {
+): Promise<Partial<import('@/lib/catalogue').ApprovedCatalogueData> & { error?: string }> {
   const session = await auth();
   if (!session?.user || (session.user as { role?: string }).role !== 'ADMIN') {
     return { error: 'Unauthorized: Only Project Committee Admins can generate catalog exports.' };
   }
 
   try {
-    // Determine active batch number for the catalogue header
-    let batchId = DEFAULT_INVITATION_BATCH_ID;
-    try {
-      const invState = await readProjectInvitationState();
-      if (invState.batchId) {
-        batchId = invState.batchId;
-      } else {
-        const activeBatch = await prisma.batch.findFirst({
-          where: { active: true },
-          orderBy: { id: 'desc' },
-          select: { id: true },
-        });
-        if (activeBatch?.id) batchId = activeBatch.id;
-      }
-    } catch {
-      // Fallback to default batch ID if settings/batch lookup is unavailable
-    }
-
-    // Only export CONFIRMED or ALLOTTED topics for student catalogue
-    const topics = await prisma.topic.findMany({
-      where: {
-        status: { in: [TopicStatus.CONFIRMED, TopicStatus.ALLOTTED] },
-      },
-      orderBy:
-        sortBy === 'SUPERVISOR'
-          ? [{ proposer: { name: 'asc' } }, { code: 'asc' }]
-          : { code: 'asc' },
-      include: {
-        proposer: {
-          select: { id: true, name: true, email: true, maxGroupLoad: true },
-        },
-        sdgs: {
-          include: { sdg: true },
-        },
-        attributes: {
-          include: { attribute: true },
-        },
-      },
-    });
-
-    // Compute unique participating supervisors and their total capacity
-    const supervisorSummaryMap = new Map<
-      string,
-      { name: string; capacity: number; topicsCount: number }
-    >();
-    for (const t of topics) {
-      const supId = t.proposer?.id || `name:${t.proposer?.name || 'Department Committee'}`;
-      const supName = t.proposer?.name || 'Department Committee';
-      const supCap = t.proposer ? (t.proposer.maxGroupLoad ?? 2) : 0;
-      const existing = supervisorSummaryMap.get(supId);
-      if (existing) {
-        existing.topicsCount += 1;
-      } else {
-        supervisorSummaryMap.set(supId, {
-          name: supName,
-          capacity: supCap,
-          topicsCount: 1,
-        });
-      }
-    }
-    const supervisorSummary = Array.from(supervisorSummaryMap.values());
-    const totalSubmittedCapacity = supervisorSummary.reduce((sum, s) => sum + s.capacity, 0);
-    const submittedSupervisorsCount = supervisorSummary.length;
-
-    // Transform into clean student-facing records
-    // Decision 3: Supervisor name is included.
-    // Rule 2 & Decision 5: Never include student personal data.
-    const sanitizedRows = topics.map((t) => {
-      const supervisorName = t.proposer?.name || 'Department Committee';
-      const supervisorCapacity = t.proposer ? (t.proposer.maxGroupLoad ?? 2) : null;
-      const sdgList = t.sdgs.map((s) => `SDG ${s.sdgId} (${s.target || 'General'})`).join('; ');
-      const effectiveAttrs =
-        t.attributes && t.attributes.length > 0
-          ? t.attributes
-          : Object.entries(
-              evaluateRules(t.title, `${t.description || ''} ${t.domain || ''}`, t.tags || []).levels
-            ).map(([code, level]) => ({
-              level,
-              attribute: { code, kind: code.slice(0, 2), title: code },
-            }));
-      const allAttrsStr = effectiveAttrs
-        .filter((a) => a.level >= 1)
-        .map((a) => `${a.attribute.code} (L${a.level})`)
-        .join(', ');
-      const poStr = deriveMappedPoCodes(effectiveAttrs).join(', ');
-
-      return {
-        code: sanitizeCellForCsv(t.code),
-        title: sanitizeCellForCsv(t.title),
-        category: sanitizeCellForCsv(t.category),
-        source: sanitizeCellForCsv(t.source === 'UG_RESEARCH' ? 'UG Research' : t.source),
-        supervisor: sanitizeCellForCsv(supervisorName),
-        supervisorCapacity,
-        domain: sanitizeCellForCsv(t.domain || 'General ECE'),
-        organization: sanitizeCellForCsv(t.organization || 'HITK Department of ECE'),
-        sdgs: sanitizeCellForCsv(sdgList || 'None Specified'),
-        complexityWp: sanitizeCellForCsv(
-          `${allAttrsStr || 'Baseline'}${poStr ? ` | POs: ${poStr}` : ''}`
-        ),
-        description: sanitizeCellForCsv(t.description || ''),
-      };
-    });
-
-    return {
-      rows: sanitizedRows,
-      count: sanitizedRows.length,
-      batchId,
-      totalSubmittedCapacity,
-      submittedSupervisorsCount,
-      supervisorSummary,
-    };
+    return await getApprovedCatalogueData(sortBy);
   } catch (err) {
     return { error: `Failed to generate export data: ${(err as Error).message}` };
   }
