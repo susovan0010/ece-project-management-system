@@ -328,6 +328,9 @@ export default function AdminConfirmedTopicsPage() {
     const totalCap = res.totalSubmittedCapacity ?? 0;
     const totalSupCount = res.submittedSupervisorsCount ?? 0;
     const supervisorSummary = res.supervisorSummary || [];
+    const halfIdx = Math.ceil(supervisorSummary.length / 2);
+    const leftSupervisors = supervisorSummary.slice(0, halfIdx);
+    const rightSupervisors = supervisorSummary.slice(halfIdx);
     const supervisorPalette = [
       { border: '#2563eb', bg: '#eff6ff', text: '#1e40af' },
       { border: '#0d9488', bg: '#f0fdfa', text: '#115e59' },
@@ -362,19 +365,21 @@ export default function AdminConfirmedTopicsPage() {
             .header p { margin: 4px 0 0; font-size: 11px; color: #64748b; font-weight: 600; }
             .legend { background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; border-radius: 6px; font-size: 10px; margin-bottom: 20px; display: flex; justify-content: space-around; }
             .front-page { page-break-after: always; }
-            .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0; }
-            .kpi-card { background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; text-align: center; }
-            .kpi-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; }
-            .kpi-value { font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 4px; }
-            .kpi-sub { font-size: 10px; color: #64748b; margin-top: 2px; }
-            .cap-explainer { background: #eff6ff; border: 1.5px solid #93c5fd; border-left: 5px solid #2563eb; border-radius: 8px; padding: 12px 14px; margin: 16px 0; }
-            .cap-explainer h3 { margin: 0 0 6px; font-size: 12px; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.04em; }
-            .cap-explainer p { margin: 0; font-size: 11px; color: #1e293b; line-height: 1.55; }
-            .summary-table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 11px; }
-            .summary-table th { background: #1e293b; color: #ffffff; text-align: left; padding: 7px 10px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
-            .summary-table td { border-bottom: 1px solid #e2e8f0; padding: 6px 10px; color: #1e293b; }
+            .supervisor-page { page-break-after: always; }
+            .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 22px 0; }
+            .kpi-card { background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 16px 14px; text-align: center; }
+            .kpi-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; }
+            .kpi-value { font-size: 26px; font-weight: 800; color: #0f172a; margin-top: 6px; }
+            .kpi-sub { font-size: 10.5px; color: #64748b; margin-top: 4px; }
+            .cap-explainer { background: #eff6ff; border: 1.5px solid #93c5fd; border-left: 5px solid #2563eb; border-radius: 8px; padding: 16px 18px; margin: 20px 0; }
+            .cap-explainer h3 { margin: 0 0 8px; font-size: 13px; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.04em; }
+            .cap-explainer p { margin: 0; font-size: 11.5px; color: #1e293b; line-height: 1.65; }
+            .two-col-tables { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; margin-top: 10px; }
+            .summary-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+            .summary-table th { background: #1e293b; color: #ffffff; text-align: left; padding: 5px 6px; font-size: 9px; text-transform: uppercase; letter-spacing: 0.03em; }
+            .summary-table td { border-bottom: 1px solid #e2e8f0; padding: 3.5px 6px; color: #1e293b; }
             .summary-table tr:nth-child(even) td { background: #f8fafc; }
-            .summary-table tfoot td { background: #e0e7ff; font-weight: 800; color: #1e1b4b; border-top: 2px solid #4338ca; padding: 8px 10px; }
+            .summary-total-bar { margin-top: 10px; background: #e0e7ff; border: 1.5px solid #4338ca; border-radius: 6px; padding: 7px 12px; display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 800; color: #1e1b4b; }
             .topic-card { border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; page-break-inside: avoid; background: #ffffff; }
             .topic-card-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
             .code { font-weight: bold; font-family: monospace; color: #1d4ed8; font-size: 13px; }
@@ -422,44 +427,83 @@ export default function AdminConfirmedTopicsPage() {
             <div class="cap-explainer">
               <h3>Understanding Supervisor Capacity (Cap)</h3>
               <p>
-                A faculty supervisor may offer multiple project topics (for example, 4 or 5 topics) in this catalogue to give students a broader choice of research and engineering domains. However, each supervisor has an approved <strong>Group Capacity (Cap)</strong> (for example, <strong>Cap: 3</strong>). This means that out of all the topics offered by that supervisor, they will accept and supervise <strong>at most that number of student groups</strong> (e.g., 3 groups). The <strong>Total Group Capacity (${totalCap} Groups)</strong> is the sum of the individual capacities of the <strong>${totalSupCount} participating supervisors</strong> listed below.
+                A faculty supervisor may offer multiple project topics (for example, 4 or 5 topics) in this catalogue to give students a broader choice of research and engineering domains. However, each supervisor has an approved <strong>Group Capacity (Cap)</strong> (for example, <strong>Cap: 3</strong>). This means that out of all the topics offered by that supervisor, they will accept and supervise <strong>at most that number of student groups</strong> (e.g., 3 groups).
+              </p>
+              <p style="margin-top: 8px;">
+                The <strong>Total Group Capacity (${totalCap} Groups)</strong> is the summation of the individual capacities of the <strong>${totalSupCount} participating supervisors</strong> who have submitted topics in this catalogue (listed in full on the next page).
               </p>
             </div>
+          </div>
 
-            <table class="summary-table">
-              <thead>
-                <tr>
-                  <th style="width: 40px;">#</th>
-                  <th>Supervisor Name</th>
-                  <th style="text-align: center;">Projects Offered</th>
-                  <th style="text-align: center;">Supervisor Capacity (Cap)</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${supervisorSummary
-                  .map((s, idx) => {
-                    const supColor = supervisorColorMap.get(s.name.trim()) || supervisorPalette[0];
-                    return `
-                      <tr>
-                        <td>${idx + 1}</td>
-                        <td>
-                          <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1px solid ${supColor.border};">${s.name}</span>
-                        </td>
-                        <td style="text-align: center; font-weight: 600;">${s.topicsCount}</td>
-                        <td style="text-align: center; font-weight: 700;">${s.capacity}</td>
-                      </tr>
-                    `;
-                  })
-                  .join('')}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="2">Total (${totalSupCount} Participating Supervisors)</td>
-                  <td style="text-align: center;">${res.rows.length} Projects</td>
-                  <td style="text-align: center;">${totalCap} Groups</td>
-                </tr>
-              </tfoot>
-            </table>
+          <div class="supervisor-page">
+            <div class="header" style="padding-bottom: 10px; margin-bottom: 10px;">
+              <h1 style="font-size: 15px;">Supervisor-Wise Capacity &amp; Topic Distribution</h1>
+              <p>B.Tech ECE (${batchLabel}) &bull; ${totalSupCount} Participating Supervisors &bull; ${res.rows.length} Projects Offered &bull; Total Capacity: ${totalCap} Groups</p>
+            </div>
+
+            <div class="two-col-tables">
+              <table class="summary-table">
+                <thead>
+                  <tr>
+                    <th style="width: 24px;">#</th>
+                    <th>Supervisor Name</th>
+                    <th style="text-align: center; width: 46px;">Topics</th>
+                    <th style="text-align: center; width: 38px;">Cap</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${leftSupervisors
+                    .map((s, idx) => {
+                      const supColor = supervisorColorMap.get(s.name.trim()) || supervisorPalette[0];
+                      return `
+                        <tr>
+                          <td>${idx + 1}</td>
+                          <td>
+                            <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1px solid ${supColor.border}; font-size: 9px; padding: 1px 5px;">${s.name}</span>
+                          </td>
+                          <td style="text-align: center; font-weight: 600;">${s.topicsCount}</td>
+                          <td style="text-align: center; font-weight: 700;">${s.capacity}</td>
+                        </tr>
+                      `;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+
+              <table class="summary-table">
+                <thead>
+                  <tr>
+                    <th style="width: 24px;">#</th>
+                    <th>Supervisor Name</th>
+                    <th style="text-align: center; width: 46px;">Topics</th>
+                    <th style="text-align: center; width: 38px;">Cap</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rightSupervisors
+                    .map((s, idx) => {
+                      const supColor = supervisorColorMap.get(s.name.trim()) || supervisorPalette[0];
+                      return `
+                        <tr>
+                          <td>${halfIdx + idx + 1}</td>
+                          <td>
+                            <span class="supervisor-pill" style="background: ${supColor.bg}; color: ${supColor.text}; border: 1px solid ${supColor.border}; font-size: 9px; padding: 1px 5px;">${s.name}</span>
+                          </td>
+                          <td style="text-align: center; font-weight: 600;">${s.topicsCount}</td>
+                          <td style="text-align: center; font-weight: 700;">${s.capacity}</td>
+                        </tr>
+                      `;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="summary-total-bar">
+              <span>Total: ${totalSupCount} Participating Supervisors</span>
+              <span>${res.rows.length} Projects Offered</span>
+              <span>Total Group Capacity: ${totalCap} Groups</span>
+            </div>
           </div>
 
           <div class="header">
