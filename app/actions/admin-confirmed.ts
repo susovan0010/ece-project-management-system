@@ -92,7 +92,7 @@ export async function getAdminConfirmedTopicsAction(params?: {
     const skip = (Math.max(1, page) - 1) * pageSize;
     const take = pageSize;
 
-    const [totalCount, topics, totalConfirmed, totalDraft, totalAllotted, totalArchived] = await Promise.all([
+    const [totalCount, topics, totalConfirmed, totalDraft, totalAllotted, totalArchived, activeSubmittedTopics] = await Promise.all([
       prisma.topic.count({ where }),
       prisma.topic.findMany({
         where,
@@ -125,7 +125,37 @@ export async function getAdminConfirmedTopicsAction(params?: {
       prisma.topic.count({ where: { status: TopicStatus.DRAFT } }),
       prisma.topic.count({ where: { status: TopicStatus.ALLOTTED } }),
       prisma.topic.count({ where: { status: TopicStatus.ARCHIVED } }),
+      prisma.topic.findMany({
+        where: {
+          status: { in: [TopicStatus.CONFIRMED, TopicStatus.ALLOTTED] },
+          ...(deletedTopicIds.length > 0 ? { id: { notIn: deletedTopicIds } } : {}),
+        },
+        select: {
+          proposer: {
+            select: { id: true, maxGroupLoad: true },
+          },
+          groups: {
+            select: {
+              supervisor: { select: { id: true, maxGroupLoad: true } },
+            },
+          },
+        },
+      }),
     ]);
+
+    // Sum maxGroupLoad once per unique supervisor who has at least one confirmed/allotted topic
+    const submittedSupervisorCapacityMap = new Map<string, number>();
+    for (const t of activeSubmittedTopics) {
+      const sup = t.proposer || t.groups?.[0]?.supervisor || null;
+      if (sup?.id && !submittedSupervisorCapacityMap.has(sup.id)) {
+        submittedSupervisorCapacityMap.set(sup.id, sup.maxGroupLoad ?? 2);
+      }
+    }
+    const totalSubmittedCapacity = Array.from(submittedSupervisorCapacityMap.values()).reduce(
+      (sum, cap) => sum + cap,
+      0
+    );
+    const submittedSupervisorsCount = submittedSupervisorCapacityMap.size;
 
     return {
       topics,
@@ -133,6 +163,8 @@ export async function getAdminConfirmedTopicsAction(params?: {
       page,
       pageSize,
       totalPages: Math.ceil(totalCount / pageSize),
+      totalSubmittedCapacity,
+      submittedSupervisorsCount,
       counts: {
         confirmed: totalConfirmed,
         draft: totalDraft,

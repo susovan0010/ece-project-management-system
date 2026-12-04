@@ -64,6 +64,8 @@ export default function AdminConfirmedTopicsPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [totalSubmittedCapacity, setTotalSubmittedCapacity] = useState(0);
+  const [submittedSupervisorsCount, setSubmittedSupervisorsCount] = useState(0);
   const [counts, setCounts] = useState({ confirmed: 0, draft: 0, allotted: 0, archived: 0 });
 
   // Export progress
@@ -95,6 +97,8 @@ export default function AdminConfirmedTopicsPage() {
       setTopics((res.topics || []) as unknown as TopicRow[]);
       setTotalPages(res.totalPages || 1);
       setTotalCount(res.totalCount || 0);
+      setTotalSubmittedCapacity(res.totalSubmittedCapacity ?? 0);
+      setSubmittedSupervisorsCount(res.submittedSupervisorsCount ?? 0);
       if (res.counts) setCounts(res.counts as any);
     }
 
@@ -683,8 +687,19 @@ export default function AdminConfirmedTopicsPage() {
           <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 bg-slate-50">
               <div>
-                <h2 className="font-semibold text-slate-900">Approved Topic Ledger ({totalCount})</h2>
-                <p className="text-xs text-slate-500">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="font-semibold text-slate-900">Approved Topic Ledger ({totalCount})</h2>
+                  <span
+                    className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-200"
+                    title="Sum of max group capacities across supervisors who have submitted at least one confirmed/allotted topic"
+                  >
+                    Total Capacity: {totalSubmittedCapacity} Groups
+                    <span className="font-normal text-indigo-600">
+                      ({submittedSupervisorsCount} {submittedSupervisorsCount === 1 ? 'Supervisor' : 'Supervisors'})
+                    </span>
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
                   Active topics confirmed by supervisors are visible here and in each supervisor&apos;s portfolio.
                 </p>
               </div>

@@ -145,4 +145,28 @@ describe('Admin Confirmed Topics: Export Attribution & Zero-PII Compliance', () 
     expect(res.success).toBe(true);
     expect(res.topic?.editUnlockedByAdmin).toBe(true);
   });
+
+  it('computes totalSubmittedCapacity once per supervisor with confirmed/allotted topics, excluding non-submitting supervisors', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', role: 'ADMIN' },
+    } as any);
+
+    vi.spyOn(prisma.setting, 'findMany').mockResolvedValue([] as any);
+    vi.spyOn(prisma.setting, 'findUnique').mockResolvedValue(null as any);
+    vi.spyOn(prisma.topic, 'count').mockResolvedValue(3 as any);
+
+    // First findMany: paginated ledger rows; second findMany: activeSubmittedTopics for capacity
+    vi.spyOn(prisma.topic, 'findMany')
+      .mockResolvedValueOnce([] as any)
+      .mockResolvedValueOnce([
+        { proposer: { id: 'fac-1', maxGroupLoad: 3 }, groups: [] },
+        { proposer: { id: 'fac-1', maxGroupLoad: 3 }, groups: [] }, // duplicate supervisor must count once
+        { proposer: { id: 'fac-2', maxGroupLoad: 2 }, groups: [] },
+      ] as any);
+
+    const res = await getAdminConfirmedTopicsAction();
+    expect(res.error).toBeUndefined();
+    expect(res.totalSubmittedCapacity).toBe(5);
+    expect(res.submittedSupervisorsCount).toBe(2);
+  });
 });
