@@ -120,6 +120,8 @@ export default function CommunicationClient() {
   const [customRecipients, setCustomRecipients] = useState<{ name: string; email: string; role: string }[]>([]);
   const [newCustomName, setNewCustomName] = useState('');
   const [newCustomEmail, setNewCustomEmail] = useState('');
+  const [ccEmails, setCcEmails] = useState<string[]>([]);
+  const [ccInput, setCcInput] = useState('');
 
   // Message Composer State
   const [subject, setSubject] = useState('');
@@ -621,6 +623,27 @@ export default function CommunicationClient() {
     setCustomRecipients((prev) => prev.filter((_, i) => i !== index));
   }
 
+  function handleAddCcEmail(rawValue?: string) {
+    const raw = (rawValue ?? ccInput).trim();
+    if (!raw) return;
+    const parts = raw
+      .split(/[\s,;]+/)
+      .map((p) => p.trim().toLowerCase())
+      .filter(Boolean);
+    const valid = parts.filter((p) => p.includes('@') && p.includes('.'));
+    if (valid.length === 0) {
+      setError('Please enter a valid CC email address.');
+      return;
+    }
+    setError(null);
+    setCcEmails((prev) => Array.from(new Set([...prev, ...valid])));
+    if (rawValue === undefined) setCcInput('');
+  }
+
+  function handleRemoveCcEmail(email: string) {
+    setCcEmails((prev) => prev.filter((e) => e !== email));
+  }
+
   // Quick Message Templates
   function applyTemplate(type: 'faculty' | 'viva' | 'deadline' | 'report') {
     if (type === 'faculty') {
@@ -823,6 +846,7 @@ export default function CommunicationClient() {
         activeIndividualFaculty.length > 0 ? `${activeIndividualFaculty.length} Faculty/Admin` : '',
         activeStudentRecipients.length > 0 ? `${activeStudentRecipients.length} Students` : '',
         customRecipients.length > 0 ? `${customRecipients.length} Custom` : '',
+        ccEmails.length > 0 ? `${ccEmails.length} CC` : '',
       ]
         .filter(Boolean)
         .join(', ')}]`;
@@ -833,6 +857,7 @@ export default function CommunicationClient() {
         attachments,
         audienceSummary,
         recipients: recipientList,
+        ccEmails,
         startDate: scheduleStartDate,
         endDate: scheduleEndDate,
         frequencyPerDay: scheduleFrequency,
@@ -852,6 +877,8 @@ export default function CommunicationClient() {
         setSubject('');
         setMessageBody('');
         setCustomRecipients([]);
+        setCcEmails([]);
+        setCcInput('');
         setAttachments([]);
         setDeliveryMode('NOW');
         loadSchedules();
@@ -870,6 +897,7 @@ export default function CommunicationClient() {
       sendToFacultyGoogleGroup,
       selectedFacultyUserIds: selectedFacultyIds,
       customRecipients,
+      ccEmails,
       subject,
       messageBody,
       attachments,
@@ -884,6 +912,8 @@ export default function CommunicationClient() {
       setSubject('');
       setMessageBody('');
       setCustomRecipients([]);
+      setCcEmails([]);
+      setCcInput('');
       setAttachments([]);
       // Reload history
       const hist = await getCommunicationHistoryAction();
@@ -1434,6 +1464,78 @@ export default function CommunicationClient() {
                   Report
                 </button>
               </div>
+            </div>
+
+            {/* CC (Carbon Copy) Input */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-700">
+                  CC (Optional)
+                </label>
+                {facultyList.length > 0 && (
+                  <select
+                    aria-label="Quick add Faculty or Admin to CC"
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleAddCcEmail(e.target.value);
+                      }
+                    }}
+                    className="text-[11px] px-2 py-1 border border-slate-200 rounded-lg bg-slate-50 text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 max-w-[220px]"
+                  >
+                    <option value="">+ Quick CC Faculty / Admin...</option>
+                    {facultyList.map((f) => (
+                      <option key={f.id} value={f.email}>
+                        {f.name} ({f.email})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={ccInput}
+                  onChange={(e) => setCcInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      handleAddCcEmail();
+                    }
+                  }}
+                  placeholder="Enter CC email(s), e.g. hod.ece@heritageit.edu (comma-separated or Enter)"
+                  className="flex-1 px-3.5 py-2 text-xs font-mono border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 text-slate-900"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddCcEmail()}
+                  className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-semibold whitespace-nowrap"
+                >
+                  + Add CC
+                </button>
+              </div>
+
+              {ccEmails.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {ccEmails.map((em) => (
+                    <span
+                      key={em}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-mono"
+                    >
+                      <span>CC: {em}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCcEmail(em)}
+                        className="text-indigo-500 hover:text-red-600 font-bold"
+                        aria-label={`Remove CC ${em}`}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Subject Input */}

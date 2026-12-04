@@ -307,4 +307,34 @@ describe('Communication Hub: Message Dispatch & History', () => {
       })
     );
   });
+
+  it('supports CC recipients, deduplicates them, and records ccEmails in history', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', role: 'ADMIN' },
+    } as any);
+
+    vi.spyOn(prisma.setting, 'findUnique').mockResolvedValue(null as any);
+    const upsertSpy = vi.spyOn(prisma.setting, 'upsert').mockResolvedValue({} as any);
+
+    const res = await sendGroupCommunicationAction({
+      sendToFacultyGoogleGroup: true,
+      ccEmails: ['  HOD.ECE@heritageit.edu ', 'hod.ece@heritageit.edu', 'dean@heritageit.edu', 'invalid-email'],
+      subject: 'Official Notice with CC',
+      messageBody: 'Please review the attached schedule.',
+    });
+
+    expect(res.success).toBe(true);
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { key: 'communication_history' },
+        create: expect.objectContaining({
+          value: expect.arrayContaining([
+            expect.objectContaining({
+              ccEmails: ['hod.ece@heritageit.edu', 'dean@heritageit.edu'],
+            }),
+          ]),
+        }),
+      })
+    );
+  });
 });

@@ -34,6 +34,7 @@ export interface ScheduledCommunicationJob {
   // Audience
   audienceSummary: string;
   recipients: { name: string; email: string; role: string }[];
+  ccEmails?: string[];
 
   // Schedule parameters
   startDate: string;
@@ -57,6 +58,7 @@ export interface CreateScheduledCommunicationInput {
   attachments?: CommunicationAttachment[];
   audienceSummary: string;
   recipients: { name: string; email: string; role: string }[];
+  ccEmails?: string[];
   startDate: string;
   endDate: string;
   frequencyPerDay: number;
@@ -138,6 +140,13 @@ export async function createScheduledCommunicationAction(
     attachments: input.attachments || [],
     audienceSummary: input.audienceSummary || `${input.recipients.length} Recipient(s)`,
     recipients: input.recipients,
+    ccEmails: Array.from(
+      new Set(
+        (input.ccEmails || [])
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => e.length > 0 && e.includes('@'))
+      )
+    ),
     startDate: config.startDate,
     endDate: config.endDate,
     frequencyPerDay: config.frequencyPerDay,
@@ -488,6 +497,7 @@ async function dispatchEmailPayload(
 
   const sendResult = await sendEmail({
     to: recipientEmails,
+    cc: job.ccEmails && job.ccEmails.length > 0 ? job.ccEmails : undefined,
     subject: job.subject,
     html: formattedHtml,
     text: job.messageBody,

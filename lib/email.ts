@@ -20,6 +20,7 @@ export interface EmailAttachment {
 
 export interface SendEmailOptions {
   to: string | string[];
+  cc?: string | string[];
   subject: string;
   html: string;
   text?: string;
@@ -117,6 +118,11 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
   const recipients = Array.isArray(options.to) ? options.to : [options.to];
   const cleanRecipients = recipients.map((r) => r.trim()).filter((r) => r.length > 0 && r.includes('@'));
 
+  const rawCc = options.cc ? (Array.isArray(options.cc) ? options.cc : [options.cc]) : [];
+  const cleanCc = Array.from(
+    new Set(rawCc.map((c) => c.trim()).filter((c) => c.length > 0 && c.includes('@')))
+  );
+
   if (cleanRecipients.length === 0) {
     return { success: false, error: 'No valid recipient email addresses provided.' };
   }
@@ -154,6 +160,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
       const info = await transporter.sendMail({
         from: formattedFrom,
         to: cleanRecipients,
+        cc: cleanCc.length > 0 ? cleanCc : undefined,
         replyTo: replyTo,
         subject: options.subject,
         html: options.html,
@@ -161,7 +168,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
         attachments: mailAttachments && mailAttachments.length > 0 ? mailAttachments : undefined,
       });
 
-      console.log(`[Google Workspace SMTP] Delivered email from ${formattedFrom} to ${cleanRecipients.join(', ')} (Message ID: ${info.messageId})`);
+      console.log(`[Google Workspace SMTP] Delivered email from ${formattedFrom} to ${cleanRecipients.join(', ')}${cleanCc.length > 0 ? ` (CC: ${cleanCc.join(', ')})` : ''} (Message ID: ${info.messageId})`);
 
       return {
         success: true,
@@ -201,6 +208,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
         body: JSON.stringify({
           from: formattedFrom,
           to: cleanRecipients,
+          ...(cleanCc.length > 0 ? { cc: cleanCc } : {}),
           reply_to: replyTo,
           subject: options.subject,
           html: options.html,
@@ -239,7 +247,7 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
   // ------------------------------------------------------------------
   // 3. Simulation & Audit Log Mode
   // ------------------------------------------------------------------
-  console.log(`[Email Simulated Delivery] From: ${formattedFrom} | To: ${cleanRecipients.join(', ')} | Subject: ${options.subject}`);
+  console.log(`[Email Simulated Delivery] From: ${formattedFrom} | To: ${cleanRecipients.join(', ')}${cleanCc.length > 0 ? ` | CC: ${cleanCc.join(', ')}` : ''} | Subject: ${options.subject}`);
   return {
     success: true,
     simulated: true,

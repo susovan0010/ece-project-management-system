@@ -60,6 +60,7 @@ export interface CommunicationHistoryItem {
   groupNumbers: number[];
   recipientCount: number;
   recipients: { name: string; email: string; role: string }[];
+  ccEmails?: string[];
   status: 'SENT' | 'SIMULATED' | 'FAILED';
   warning?: string;
   attachments?: { filename: string; size?: number }[];
@@ -232,6 +233,7 @@ export async function sendGroupCommunicationAction(input: {
   sendToFacultyGoogleGroup?: boolean;
   selectedFacultyUserIds?: string[];
   customRecipients?: { name: string; email: string; role: string }[];
+  ccEmails?: string[];
   subject: string;
   messageBody: string;
   attachments?: CommunicationAttachment[];
@@ -359,6 +361,18 @@ export async function sendGroupCommunicationAction(input: {
 
     const recipientEmails = allRecipients.map((r) => r.email);
 
+    const cleanCcEmails = Array.from(
+      new Set(
+        (input.ccEmails || [])
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => e.length > 0 && e.includes('@'))
+      )
+    );
+
+    if (cleanCcEmails.length > 0) {
+      audienceLabels.push(`CC: ${cleanCcEmails.length} recipient(s)`);
+    }
+
     // 5. Construct professional HTML email body with Industrial Blue corporate theme
     const formattedHtml = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #46494C; max-width: 650px; margin: 0 auto; border: 1px solid #C5C3C6; border-radius: 10px; overflow: hidden; background-color: #ffffff; box-shadow: 0 4px 12px rgba(76, 92, 104, 0.08);">
@@ -394,6 +408,7 @@ ${input.messageBody}
     // 6. Dispatch email via lib/email.ts
     const emailRes = await sendEmail({
       to: recipientEmails,
+      cc: cleanCcEmails.length > 0 ? cleanCcEmails : undefined,
       subject: input.subject,
       html: formattedHtml,
       text: input.messageBody,
@@ -421,6 +436,7 @@ ${input.messageBody}
       groupNumbers: selectedGroups.map((g) => g.number),
       recipientCount: allRecipients.length,
       recipients: allRecipients,
+      ccEmails: cleanCcEmails.length > 0 ? cleanCcEmails : undefined,
       status,
       warning: emailRes.error || (emailRes.simulated ? 'Simulation Mode' : undefined),
       attachments: input.attachments?.map((a) => ({ filename: a.filename, size: a.size })),
