@@ -23,7 +23,8 @@ export default auth((req) => {
     pathname.endsWith('.svg') ||
     pathname.endsWith('.webp') ||
     pathname.startsWith('/api/auth') ||
-    pathname.startsWith('/api/cron/');
+    pathname.startsWith('/api/cron/') ||
+    (pathname.startsWith('/catalogue/') && pathname.length > '/catalogue/'.length);
 
   if (isPublic) {
     return NextResponse.next();

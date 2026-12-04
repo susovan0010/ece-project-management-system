@@ -16,7 +16,8 @@ export const authConfig: NextAuthConfig = {
         pathname === '/forgot-password' ||
         pathname === '/reset-password' ||
         pathname === '/healthz' ||
-        pathname.startsWith('/api/auth');
+        pathname.startsWith('/api/auth') ||
+        (pathname.startsWith('/catalogue/') && pathname.length > '/catalogue/'.length);
 
       if (isPublic) {
         return true;
