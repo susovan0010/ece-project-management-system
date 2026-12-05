@@ -9,6 +9,7 @@ import {
   updateTopicStatusAction,
   exportStudentTopicsDataAction,
   toggleTopicEditableByAdminAction,
+  updateIncludedSupervisorsAction,
 } from '@/app/actions/admin-confirmed';
 import {
   getCatalogueShareStatusAction,
@@ -80,6 +81,15 @@ export default function AdminConfirmedTopicsPage() {
   const [shareBusy, setShareBusy] = useState(false);
   const [copiedType, setCopiedType] = useState<'portal' | 'token' | null>(null);
 
+  // Participating Supervisors (Include / Exclude) State
+  const [showSupervisorPanel, setShowSupervisorPanel] = useState(false);
+  const [allSupervisors, setAllSupervisors] = useState<
+    Array<{ id: string; name: string; email: string; role: string; maxGroupLoad: number; included: boolean }>
+  >([]);
+  const [selectedSupervisorIds, setSelectedSupervisorIds] = useState<string[]>([]);
+  const [supervisorSearch, setSupervisorSearch] = useState('');
+  const [savingSupervisors, setSavingSupervisors] = useState(false);
+
   // Export progress
   const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'pdf' | null>(null);
 
@@ -117,6 +127,12 @@ export default function AdminConfirmedTopicsPage() {
       setTotalCount(res.totalCount || 0);
       setTotalSubmittedCapacity(res.totalSubmittedCapacity ?? 0);
       setSubmittedSupervisorsCount(res.submittedSupervisorsCount ?? 0);
+      if (res.allRegisteredSupervisors) {
+        setAllSupervisors(res.allRegisteredSupervisors);
+        setSelectedSupervisorIds(
+          res.allRegisteredSupervisors.filter((s) => s.included).map((s) => s.id)
+        );
+      }
       if (res.counts) setCounts(res.counts as any);
     }
 
@@ -364,6 +380,20 @@ export default function AdminConfirmedTopicsPage() {
     setTimeout(() => setCopiedType(null), 2500);
   }
 
+  async function handleSaveSupervisorSelection() {
+    setSavingSupervisors(true);
+    setError(null);
+    const res = await updateIncludedSupervisorsAction(selectedSupervisorIds);
+    setSavingSupervisors(false);
+    if (res.error) {
+      setError(res.error);
+    } else {
+      setSuccessMsg(res.message || 'Participating supervisors updated.');
+      setTimeout(() => setSuccessMsg(null), 5000);
+      await loadTopics();
+    }
+  }
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Page Header */}
@@ -410,6 +440,16 @@ export default function AdminConfirmedTopicsPage() {
           </button>
 
           <button
+            onClick={() => setShowSupervisorPanel((v) => !v)}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 shadow-sm transition inline-flex items-center gap-1.5"
+          >
+            <svg className="w-4 h-4 text-amber-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            Participating Supervisors ({submittedSupervisorsCount}/{allSupervisors.length || submittedSupervisorsCount})
+          </button>
+
+          <button
             onClick={() => setShowSharePanel((v) => !v)}
             className="px-3.5 py-2 rounded-lg text-xs font-semibold border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 shadow-sm transition inline-flex items-center gap-1.5"
           >
@@ -431,6 +471,130 @@ export default function AdminConfirmedTopicsPage() {
           </button>
         </div>
       </div>
+
+      {/* Participating Supervisors Selection Panel (Include / Exclude on Leave) */}
+      {showSupervisorPanel && (
+        <div className="bg-white border border-amber-200 rounded-2xl p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Select Participating Supervisors for Final Catalogue &amp; Capacity
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Uncheck any faculty or admin who is unavailable (e.g., maternity leave or medical leave).
+                Excluded supervisors and their capacities will be omitted from Total Capacity and the printed/shared catalogue.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSupervisorPanel(false)}
+              className="text-slate-400 hover:text-slate-600 font-bold text-sm"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allSupervisors.length > 0 && selectedSupervisorIds.length === allSupervisors.length}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setSelectedSupervisorIds(allSupervisors.map((s) => s.id));
+                    } else {
+                      setSelectedSupervisorIds([]);
+                    }
+                  }}
+                  className="rounded text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Select All ({allSupervisors.length})</span>
+              </label>
+
+              <span className="text-xs text-slate-500">
+                Selected: <strong className="text-indigo-700">{selectedSupervisorIds.length}</strong> &bull;
+                Selected Capacity:{' '}
+                <strong className="text-indigo-700">
+                  {allSupervisors
+                    .filter((s) => selectedSupervisorIds.includes(s.id))
+                    .reduce((sum, s) => sum + s.maxGroupLoad, 0)}{' '}
+                  Groups
+                </strong>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={supervisorSearch}
+                onChange={(e) => setSupervisorSearch(e.target.value)}
+                placeholder="Filter faculty by name..."
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+              <button
+                type="button"
+                disabled={savingSupervisors}
+                onClick={handleSaveSupervisorSelection}
+                className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm disabled:opacity-50"
+              >
+                {savingSupervisors ? 'Saving...' : 'Save Selection'}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
+            {allSupervisors
+              .filter((s) => {
+                const q = supervisorSearch.trim().toLowerCase();
+                if (!q) return true;
+                return s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q);
+              })
+              .map((sup) => {
+                const isChecked = selectedSupervisorIds.includes(sup.id);
+                return (
+                  <label
+                    key={sup.id}
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
+                      isChecked
+                        ? 'bg-white border-slate-200 hover:border-indigo-300'
+                        : 'bg-rose-50/60 border-rose-200 opacity-80'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedSupervisorIds((prev) => Array.from(new Set([...prev, sup.id])));
+                          } else {
+                            setSelectedSupervisorIds((prev) => prev.filter((id) => id !== sup.id));
+                          }
+                        }}
+                        className="rounded text-indigo-600 focus:ring-indigo-500 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 truncate">{sup.name}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{sup.role}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                        Cap: {sup.maxGroupLoad}
+                      </span>
+                      {!isChecked && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
+                          Excluded
+                        </span>
+                      )}
+                    </div>
+                  </label>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Shareable Catalogue Link Panel */}
       {showSharePanel && (

@@ -4,7 +4,11 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { Prisma, TopicSource, TopicStatus } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
-import { getApprovedCatalogueData } from '@/lib/catalogue';
+import {
+  getApprovedCatalogueData,
+  readExcludedSupervisorIds,
+  EXCLUDED_SUPERVISORS_SETTING_KEY,
+} from '@/lib/catalogue';
 import {
   purgeFinallyDeletedTopics,
   readAllFinallyDeletedTopicIds,
@@ -124,16 +128,20 @@ export async function getAdminConfirmedTopicsAction(params?: {
           role: { in: ['FACULTY', 'ADMIN'] },
           active: true,
         },
-        select: { id: true, maxGroupLoad: true },
+        select: { id: true, name: true, email: true, role: true, maxGroupLoad: true },
+        orderBy: { name: 'asc' },
       }),
     ]);
 
-    // Sum maxGroupLoad across ALL active registered FACULTY & ADMIN users
-    const totalSubmittedCapacity = registeredSupervisors.reduce(
+    const excludedIds = await readExcludedSupervisorIds();
+    const excludedSet = new Set(excludedIds);
+
+    const includedSupervisors = registeredSupervisors.filter((sup) => !excludedSet.has(sup.id));
+    const totalSubmittedCapacity = includedSupervisors.reduce(
       (sum, sup) => sum + (sup.maxGroupLoad ?? 2),
       0
     );
-    const submittedSupervisorsCount = registeredSupervisors.length;
+    const submittedSupervisorsCount = includedSupervisors.length;
 
     return {
       topics,
@@ -143,6 +151,14 @@ export async function getAdminConfirmedTopicsAction(params?: {
       totalPages: Math.ceil(totalCount / pageSize),
       totalSubmittedCapacity,
       submittedSupervisorsCount,
+      allRegisteredSupervisors: registeredSupervisors.map((sup) => ({
+        id: sup.id,
+        name: sup.name,
+        email: sup.email,
+        role: sup.role,
+        maxGroupLoad: sup.maxGroupLoad ?? 2,
+        included: !excludedSet.has(sup.id),
+      })),
       counts: {
         confirmed: totalConfirmed,
         draft: totalDraft,
@@ -261,5 +277,67 @@ export async function toggleTopicEditableByAdminAction(topicId: string, editable
     };
   } catch (err) {
     return { error: `Failed to update edit permission: ${(err as Error).message}` };
+  }
+}
+
+// ----------------------------------------------------
+// 4. Update Included Supervisors for Catalogue & Capacity (Admin Only)
+// ----------------------------------------------------
+export async function updateIncludedSupervisorsAction(includedUserIds: string[]) {
+  const session = await auth();
+  if (!session?.user?.id || (session.user as { role?: string }).role !== 'ADMIN') {
+    return { error: 'Unauthorized: Only Project Committee Admins can configure participating supervisors.' };
+  }
+
+  try {
+    const allSupervisors = await prisma.user.findMany({
+      where: {
+        role: { in: ['FACULTY', 'ADMIN'] },
+        active: true,
+      },
+      select: { id: true, name: true },
+    });
+
+    const includedSet = new Set(includedUserIds);
+    const excludedUserIds = allSupervisors
+      .filter((u) => !includedSet.has(u.id))
+      .map((u) => u.id);
+
+    const payload = {
+      excludedUserIds,
+      updatedAt: new Date().toISOString(),
+      updatedByName: session.user.name || 'Project Committee Admin',
+    };
+
+    await prisma.setting.upsert({
+      where: { key: EXCLUDED_SUPERVISORS_SETTING_KEY },
+      update: { value: payload as any },
+      create: { key: EXCLUDED_SUPERVISORS_SETTING_KEY, value: payload as any },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: session.user.id,
+        action: 'UPDATE_INCLUDED_SUPERVISORS',
+        entity: 'Setting',
+        entityId: EXCLUDED_SUPERVISORS_SETTING_KEY,
+        payload: {
+          includedCount: allSupervisors.length - excludedUserIds.length,
+          excludedCount: excludedUserIds.length,
+        },
+      },
+    });
+
+    revalidatePath('/admin/confirmed');
+    revalidatePath('/catalogue');
+
+    return {
+      success: true,
+      excludedCount: excludedUserIds.length,
+      includedCount: allSupervisors.length - excludedUserIds.length,
+      message: `Updated participating supervisors: ${allSupervisors.length - excludedUserIds.length} included, ${excludedUserIds.length} excluded.`,
+    };
+  } catch (err) {
+    return { error: `Failed to update supervisor selection: ${(err as Error).message}` };
   }
 }

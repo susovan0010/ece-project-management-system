@@ -19,6 +19,7 @@ import {
   exportStudentTopicsDataAction,
   updateTopicStatusAction,
   toggleTopicEditableByAdminAction,
+  updateIncludedSupervisorsAction,
 } from '../app/actions/admin-confirmed';
 import {
   generateCatalogueShareLinkAction,
@@ -289,5 +290,62 @@ describe('Admin Confirmed Topics: Export Attribution & Zero-PII Compliance', () 
     expect(rev.success).toBe(true);
     const afterRevoke = await validateCatalogueShareToken(gen.token!);
     expect(afterRevoke.valid).toBe(false);
+  });
+
+  it('excludes deselected supervisors (e.g., on leave) from capacity, contribution list, and final catalogue', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', role: 'ADMIN', name: 'Prof. Admin' },
+    } as any);
+
+    const allUsers = [
+      { id: 'fac-1', name: 'Dr. Active Faculty', email: 'active@hitk.edu', role: 'FACULTY', maxGroupLoad: 3 },
+      { id: 'fac-leave', name: 'Dr. On Leave', email: 'leave@hitk.edu', role: 'FACULTY', maxGroupLoad: 4 },
+    ];
+
+    let exclusionSetting: any = null;
+    vi.spyOn(prisma.user, 'findMany').mockResolvedValue(allUsers as any);
+    vi.spyOn(prisma.setting, 'findMany').mockResolvedValue([] as any);
+    vi.spyOn(prisma.setting, 'findUnique').mockImplementation((async ({ where }: any) => {
+      if (where?.key === 'EXCLUDED_SUPERVISORS_FOR_CATALOGUE') return exclusionSetting;
+      return null;
+    }) as any);
+    vi.spyOn(prisma.setting, 'upsert').mockImplementation((async ({ create }: any) => {
+      exclusionSetting = { key: 'EXCLUDED_SUPERVISORS_FOR_CATALOGUE', value: create.value };
+      return exclusionSetting;
+    }) as any);
+    vi.spyOn(prisma.auditLog, 'create').mockResolvedValue({} as any);
+    vi.spyOn(prisma.batch, 'findFirst').mockResolvedValue({ id: '2026-2028' } as any);
+    vi.spyOn(prisma.topic, 'count').mockResolvedValue(1 as any);
+    vi.spyOn(prisma.topic, 'findMany').mockResolvedValue([
+      {
+        id: 't-leave',
+        code: 'LV01',
+        title: 'Topic by Leave Faculty',
+        category: 'Software',
+        source: 'FACULTY',
+        domain: 'AI',
+        organization: 'HITK',
+        description: 'Should be excluded.',
+        proposer: { id: 'fac-leave', name: 'Dr. On Leave', email: 'leave@hitk.edu', maxGroupLoad: 4 },
+        sdgs: [],
+        attributes: [{ level: 3, attribute: { code: 'WP1', kind: 'WP', title: 'K' } }],
+      },
+    ] as any);
+
+    // Exclude fac-leave by only including fac-1
+    const updRes = await updateIncludedSupervisorsAction(['fac-1']);
+    expect(updRes.success).toBe(true);
+    expect(updRes.excludedCount).toBe(1);
+    expect(updRes.includedCount).toBe(1);
+
+    const ledgerRes = await getAdminConfirmedTopicsAction();
+    expect(ledgerRes.totalSubmittedCapacity).toBe(3);
+    expect(ledgerRes.submittedSupervisorsCount).toBe(1);
+
+    const catRes = await exportStudentTopicsDataAction('TOPIC');
+    expect(catRes.totalSubmittedCapacity).toBe(3);
+    expect(catRes.submittedSupervisorsCount).toBe(1);
+    expect(catRes.supervisorSummary?.some((s) => s.name === 'Dr. On Leave')).toBe(false);
+    expect(catRes.rows?.some((r) => r.supervisor === 'Dr. On Leave')).toBe(false);
   });
 });

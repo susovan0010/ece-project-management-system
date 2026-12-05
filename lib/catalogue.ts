@@ -40,14 +40,35 @@ export interface ApprovedCatalogueData {
   supervisorSummary: CatalogueSupervisorSummary[];
 }
 
+export const EXCLUDED_SUPERVISORS_SETTING_KEY = 'EXCLUDED_SUPERVISORS_FOR_CATALOGUE';
+
+/**
+ * Reads the list of excluded supervisor user IDs from Setting.
+ * Storing exclusions ensures newly registered faculty default to included.
+ */
+export async function readExcludedSupervisorIds(): Promise<string[]> {
+  try {
+    const setting = await prisma.setting.findUnique({
+      where: { key: EXCLUDED_SUPERVISORS_SETTING_KEY },
+    });
+    const val = setting?.value as { excludedUserIds?: unknown } | null;
+    if (val && Array.isArray(val.excludedUserIds)) {
+      return val.excludedUserIds.filter((id): id is string => typeof id === 'string');
+    }
+  } catch {
+    // Fallback to empty exclusions
+  }
+  return [];
+}
+
 /**
  * Loads the sanitized, zero-PII approved capstone topic catalogue
  * for exports, authenticated portal viewing (/catalogue), and
  * revocable share links (/catalogue/[token]).
  *
- * Includes ALL registered active FACULTY and ADMIN supervisors in capacity
- * totals and the contribution list, and enforces the minimum-2-topics
- * rule by generating placeholder entries for supervisors with 0 or 1 topic.
+ * Includes registered active FACULTY and ADMIN supervisors (excluding any
+ * marked as excluded/on-leave by Admin) in capacity totals and the
+ * contribution list, and enforces the minimum-2-topics rule.
  */
 export async function getApprovedCatalogueData(
   sortBy: 'TOPIC' | 'SUPERVISOR' = 'TOPIC'
@@ -76,7 +97,15 @@ export async function getApprovedCatalogueData(
     deletedTopicIds = [];
   }
 
-  const [topics, registeredSupervisors] = await Promise.all([
+  let excludedSupervisorIds: string[] = [];
+  try {
+    excludedSupervisorIds = await readExcludedSupervisorIds();
+  } catch {
+    excludedSupervisorIds = [];
+  }
+  const excludedSet = new Set(excludedSupervisorIds);
+
+  const [rawTopics, rawRegisteredSupervisors] = await Promise.all([
     prisma.topic.findMany({
       where: {
         status: { in: [TopicStatus.CONFIRMED, TopicStatus.ALLOTTED] },
@@ -111,6 +140,9 @@ export async function getApprovedCatalogueData(
       orderBy: { name: 'asc' },
     }),
   ]);
+
+  const registeredSupervisors = rawRegisteredSupervisors.filter((u) => !excludedSet.has(u.id));
+  const topics = rawTopics.filter((t) => !t.proposer?.id || !excludedSet.has(t.proposer.id));
 
   // Seed map with ALL registered FACULTY & ADMIN users so even 0-topic supervisors are included
   const supervisorSummaryMap = new Map<string, CatalogueSupervisorSummary>();
