@@ -166,23 +166,23 @@ export default function CataloguePrintView({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 my-6">
             <div className="rounded-xl border border-slate-300 bg-slate-50 p-4 text-center">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Participating Supervisors
+                Registered Supervisors
               </div>
               <div className="text-3xl font-extrabold text-slate-900 mt-1">
                 {data.submittedSupervisorsCount}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Supervisors who submitted topics
+                All active Faculty &amp; Admins
               </div>
             </div>
 
             <div className="rounded-xl border border-slate-300 bg-slate-50 p-4 text-center">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Total Projects Offered
+                Projects in Catalogue
               </div>
-              <div className="text-3xl font-extrabold text-slate-900 mt-1">{data.count}</div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-1">{data.realTopicsCount}</div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Approved topics in catalogue
+                Submitted{data.count > data.realTopicsCount ? ` + ${data.count - data.realTopicsCount} pending slots` : ''}
               </div>
             </div>
 
@@ -194,14 +194,14 @@ export default function CataloguePrintView({
                 {data.totalSubmittedCapacity}
               </div>
               <div className="text-[11px] text-indigo-700 mt-1">
-                Sum of individual supervisor caps
+                Sum of all registered supervisor caps
               </div>
             </div>
           </div>
 
           <div className="rounded-xl border border-blue-300 border-l-4 border-l-blue-600 bg-blue-50/80 p-5 my-6">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-blue-900 mb-2">
-              Understanding Supervisor Capacity (Cap)
+              Understanding Supervisor Capacity (Cap) &amp; Minimum Submission Criteria
             </h3>
             <p className="text-xs text-slate-800 leading-relaxed">
               A faculty supervisor may offer multiple project topics (for example, 4 or 5 topics) in this
@@ -212,9 +212,11 @@ export default function CataloguePrintView({
             </p>
             <p className="text-xs text-slate-800 leading-relaxed mt-2">
               The <strong>Total Group Capacity ({data.totalSubmittedCapacity} Groups)</strong> is the
-              summation of the individual capacities of the{' '}
-              <strong>{data.submittedSupervisorsCount} participating supervisors</strong> who have submitted
-              topics in this catalogue (listed in full on the next page).
+              summation of the individual capacities of all{' '}
+              <strong>{data.submittedSupervisorsCount} registered supervisors (Faculty &amp; Admins)</strong>{' '}
+              listed on the next page. Every supervisor is required to submit a minimum of{' '}
+              <strong>2 project topics</strong>; supervisors with 0 or 1 submitted topic appear with placeholder
+              entries advising allotted students to discuss and finalize their project with the supervisor.
             </p>
           </div>
         </section>
@@ -267,7 +269,13 @@ export default function CataloguePrintView({
                             {s.name}
                           </span>
                         </td>
-                        <td className="py-1 px-2 text-center font-semibold">{s.topicsCount}</td>
+                        <td
+                          className={`py-1 px-2 text-center font-semibold ${
+                            s.topicsCount < 2 ? 'text-amber-700' : ''
+                          }`}
+                        >
+                          {s.topicsCount}
+                        </td>
                         <td className="py-1 px-2 text-center font-bold">{s.capacity}</td>
                       </tr>
                     );
@@ -278,8 +286,10 @@ export default function CataloguePrintView({
           </div>
 
           <div className="mt-3 rounded-lg border-2 border-indigo-700 bg-indigo-100 px-4 py-2 flex flex-wrap justify-between items-center text-xs font-extrabold text-indigo-950">
-            <span>Total: {data.submittedSupervisorsCount} Participating Supervisors</span>
-            <span>{data.count} Projects Offered</span>
+            <span>Total: {data.submittedSupervisorsCount} Registered Supervisors</span>
+            <span>
+              {data.realTopicsCount} Submitted ({data.count} Listed incl. Min-2 Slots)
+            </span>
             <span>Total Group Capacity: {data.totalSubmittedCapacity} Groups</span>
           </div>
         </section>
@@ -309,22 +319,34 @@ export default function CataloguePrintView({
           </div>
 
           <div className="space-y-3">
-            {data.rows.map((r) => {
+            {data.rows.map((r, rowIdx) => {
               const supKey = (r.supervisor || 'Department Committee').trim();
               const supColor = supervisorColorMap.get(supKey) || SUPERVISOR_PALETTE[0];
               return (
                 <div
-                  key={r.code}
-                  className="rounded-xl bg-white p-3.5 break-inside-avoid"
+                  key={`${r.code}-${r.supervisor}-${rowIdx}`}
+                  className={`rounded-xl p-3.5 break-inside-avoid ${
+                    r.isPlaceholder ? 'bg-amber-50/40' : 'bg-white'
+                  }`}
                   style={{
-                    border: `2px solid ${supColor.border}`,
-                    borderLeft: `6px solid ${supColor.border}`,
+                    border: r.isPlaceholder
+                      ? `2px dashed #d97706`
+                      : `2px solid ${supColor.border}`,
+                    borderLeft: r.isPlaceholder
+                      ? `6px solid #d97706`
+                      : `6px solid ${supColor.border}`,
                   }}
                 >
                   <div className="flex items-baseline justify-between gap-2 mb-1">
                     <span className="font-mono font-bold text-blue-700 text-xs">{r.code}</span>
-                    <span className="font-bold text-[10px] px-2 py-0.5 rounded bg-slate-200 text-slate-800">
-                      {r.category} | {r.source}
+                    <span
+                      className={`font-bold text-[10px] px-2 py-0.5 rounded ${
+                        r.isPlaceholder
+                          ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                          : 'bg-slate-200 text-slate-800'
+                      }`}
+                    >
+                      {r.isPlaceholder ? 'PENDING SUBMISSION • MIN 2 CRITERION' : `${r.category} | ${r.source}`}
                     </span>
                   </div>
 

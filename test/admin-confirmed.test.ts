@@ -94,8 +94,10 @@ describe('Admin Confirmed Topics: Export Attribution & Zero-PII Compliance', () 
         organization: 'MNRE',
         description: 'Sanitized abstract text under 500 words.',
         proposer: {
+          id: 'fac-soumyo',
           name: 'Dr. Soumyo Chatterjee',
           email: 'soumyo@heritageit.edu',
+          maxGroupLoad: 2,
         },
         sdgs: [{ sdgId: 7, target: '7.2', sdg: { title: 'Affordable and Clean Energy' } }],
         attributes: [
@@ -105,10 +107,15 @@ describe('Admin Confirmed Topics: Export Attribution & Zero-PII Compliance', () 
     ];
 
     vi.spyOn(prisma.topic, 'findMany').mockResolvedValue(mockTopics as any);
+    vi.spyOn(prisma.user, 'findMany').mockResolvedValue([
+      { id: 'fac-soumyo', name: 'Dr. Soumyo Chatterjee', maxGroupLoad: 2 },
+    ] as any);
 
     const res = await exportStudentTopicsDataAction();
     expect(res.error).toBeUndefined();
-    expect(res.rows?.length).toBe(1);
+    expect(res.realTopicsCount).toBe(1);
+    // 1 real topic + 1 placeholder (min 2 topics per supervisor)
+    expect(res.rows?.length).toBe(2);
 
     const row = res.rows![0];
     // Decision 3: Supervisor Name displayed
@@ -151,7 +158,7 @@ describe('Admin Confirmed Topics: Export Attribution & Zero-PII Compliance', () 
     expect(res.topic?.editUnlockedByAdmin).toBe(true);
   });
 
-  it('computes totalSubmittedCapacity once per supervisor with confirmed/allotted topics, excluding non-submitting supervisors', async () => {
+  it('computes totalSubmittedCapacity across all registered FACULTY & ADMIN users regardless of topic submission', async () => {
     vi.mocked(auth).mockResolvedValue({
       user: { id: 'admin-1', role: 'ADMIN' },
     } as any);
@@ -159,20 +166,94 @@ describe('Admin Confirmed Topics: Export Attribution & Zero-PII Compliance', () 
     vi.spyOn(prisma.setting, 'findMany').mockResolvedValue([] as any);
     vi.spyOn(prisma.setting, 'findUnique').mockResolvedValue(null as any);
     vi.spyOn(prisma.topic, 'count').mockResolvedValue(3 as any);
-
-    // First findMany: paginated ledger rows; second findMany: activeSubmittedTopics for capacity
-    vi.spyOn(prisma.topic, 'findMany')
-      .mockResolvedValueOnce([] as any)
-      .mockResolvedValueOnce([
-        { proposer: { id: 'fac-1', maxGroupLoad: 3 }, groups: [] },
-        { proposer: { id: 'fac-1', maxGroupLoad: 3 }, groups: [] }, // duplicate supervisor must count once
-        { proposer: { id: 'fac-2', maxGroupLoad: 2 }, groups: [] },
-      ] as any);
+    vi.spyOn(prisma.topic, 'findMany').mockResolvedValueOnce([] as any);
+    vi.spyOn(prisma.user, 'findMany').mockResolvedValueOnce([
+      { id: 'fac-1', maxGroupLoad: 3 },
+      { id: 'fac-2', maxGroupLoad: 2 },
+      { id: 'admin-1', maxGroupLoad: 4 }, // admin with 0 topics still included
+    ] as any);
 
     const res = await getAdminConfirmedTopicsAction();
     expect(res.error).toBeUndefined();
-    expect(res.totalSubmittedCapacity).toBe(5);
-    expect(res.submittedSupervisorsCount).toBe(2);
+    expect(res.totalSubmittedCapacity).toBe(9);
+    expect(res.submittedSupervisorsCount).toBe(3);
+  });
+
+  it('enlists all registered supervisors and generates placeholders to meet minimum 2 topics per supervisor', async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: 'admin-1', role: 'ADMIN' },
+    } as any);
+
+    vi.spyOn(prisma.setting, 'findMany').mockResolvedValue([] as any);
+    vi.spyOn(prisma.setting, 'findUnique').mockResolvedValue(null as any);
+    vi.spyOn(prisma.batch, 'findFirst').mockResolvedValue({ id: '2026-2028' } as any);
+    vi.spyOn(prisma.user, 'findMany').mockResolvedValue([
+      { id: 'fac-0', name: 'Dr. Zero Topics', maxGroupLoad: 2 },
+      { id: 'fac-1', name: 'Dr. One Topic', maxGroupLoad: 3 },
+      { id: 'admin-2', name: 'Prof. Two Topics Admin', maxGroupLoad: 4 },
+    ] as any);
+    vi.spyOn(prisma.topic, 'findMany').mockResolvedValue([
+      {
+        id: 't-1',
+        code: 'FAC01',
+        title: 'Topic by One-Topic Supervisor',
+        category: 'Software',
+        source: 'FACULTY',
+        domain: 'AI',
+        organization: 'HITK',
+        description: 'Real project.',
+        proposer: { id: 'fac-1', name: 'Dr. One Topic', email: 'one@hitk.edu', maxGroupLoad: 3 },
+        sdgs: [],
+        attributes: [{ level: 3, attribute: { code: 'WP1', kind: 'WP', title: 'K' } }],
+      },
+      {
+        id: 't-2',
+        code: 'ADM01',
+        title: 'Admin Topic 1',
+        category: 'Hardware',
+        source: 'FACULTY',
+        domain: 'VLSI',
+        organization: 'HITK',
+        description: 'Real admin project 1.',
+        proposer: { id: 'admin-2', name: 'Prof. Two Topics Admin', email: 'adm@hitk.edu', maxGroupLoad: 4 },
+        sdgs: [],
+        attributes: [{ level: 3, attribute: { code: 'WP1', kind: 'WP', title: 'K' } }],
+      },
+      {
+        id: 't-3',
+        code: 'ADM02',
+        title: 'Admin Topic 2',
+        category: 'Hardware',
+        source: 'FACULTY',
+        domain: 'VLSI',
+        organization: 'HITK',
+        description: 'Real admin project 2.',
+        proposer: { id: 'admin-2', name: 'Prof. Two Topics Admin', email: 'adm@hitk.edu', maxGroupLoad: 4 },
+        sdgs: [],
+        attributes: [{ level: 3, attribute: { code: 'WP1', kind: 'WP', title: 'K' } }],
+      },
+    ] as any);
+
+    const res = await exportStudentTopicsDataAction('SUPERVISOR');
+    expect(res.error).toBeUndefined();
+    expect(res.totalSubmittedCapacity).toBe(9);
+    expect(res.submittedSupervisorsCount).toBe(3);
+    expect(res.realTopicsCount).toBe(3);
+    // 2 placeholders for fac-0 + 1 placeholder for fac-1 + 3 real topics = 6 total rows
+    expect(res.rows?.length).toBe(6);
+
+    const zeroSupRows = res.rows!.filter((r) => r.supervisor === 'Dr. Zero Topics');
+    expect(zeroSupRows).toHaveLength(2);
+    expect(zeroSupRows.every((r) => r.isPlaceholder)).toBe(true);
+
+    const oneSupRows = res.rows!.filter((r) => r.supervisor === 'Dr. One Topic');
+    expect(oneSupRows).toHaveLength(2);
+    expect(oneSupRows.filter((r) => r.isPlaceholder)).toHaveLength(1);
+    expect(oneSupRows.find((r) => r.isPlaceholder)?.description).toContain('advised to discuss with the supervisor');
+
+    const twoSupRows = res.rows!.filter((r) => r.supervisor === 'Prof. Two Topics Admin');
+    expect(twoSupRows).toHaveLength(2);
+    expect(twoSupRows.every((r) => !r.isPlaceholder)).toBe(true);
   });
 
   it('generates, validates, and revokes cryptographic catalogue share tokens (Admin only)', async () => {

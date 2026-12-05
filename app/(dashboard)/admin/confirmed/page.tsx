@@ -750,11 +750,11 @@ export default function AdminConfirmedTopicsPage() {
                   <h2 className="font-semibold text-slate-900">Approved Topic Ledger ({totalCount})</h2>
                   <span
                     className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-200"
-                    title="Sum of max group capacities across supervisors who have submitted at least one confirmed/allotted topic"
+                    title="Sum of max group capacities across all registered Faculty & Admin supervisors"
                   >
                     Total Capacity: {totalSubmittedCapacity} Groups
                     <span className="font-normal text-indigo-600">
-                      ({submittedSupervisorsCount} {submittedSupervisorsCount === 1 ? 'Supervisor' : 'Supervisors'})
+                      ({submittedSupervisorsCount} Registered {submittedSupervisorsCount === 1 ? 'Supervisor' : 'Supervisors'})
                     </span>
                   </span>
                 </div>

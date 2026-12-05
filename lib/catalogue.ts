@@ -21,6 +21,7 @@ export interface CatalogueTopicRow {
   sdgs: string;
   complexityWp: string;
   description: string;
+  isPlaceholder?: boolean;
 }
 
 export interface CatalogueSupervisorSummary {
@@ -32,6 +33,7 @@ export interface CatalogueSupervisorSummary {
 export interface ApprovedCatalogueData {
   rows: CatalogueTopicRow[];
   count: number;
+  realTopicsCount: number;
   batchId: string;
   totalSubmittedCapacity: number;
   submittedSupervisorsCount: number;
@@ -42,6 +44,10 @@ export interface ApprovedCatalogueData {
  * Loads the sanitized, zero-PII approved capstone topic catalogue
  * for exports, authenticated portal viewing (/catalogue), and
  * revocable share links (/catalogue/[token]).
+ *
+ * Includes ALL registered active FACULTY and ADMIN supervisors in capacity
+ * totals and the contribution list, and enforces the minimum-2-topics
+ * rule by generating placeholder entries for supervisors with 0 or 1 topic.
  */
 export async function getApprovedCatalogueData(
   sortBy: 'TOPIC' | 'SUPERVISOR' = 'TOPIC'
@@ -70,29 +76,53 @@ export async function getApprovedCatalogueData(
     deletedTopicIds = [];
   }
 
-  const topics = await prisma.topic.findMany({
-    where: {
-      status: { in: [TopicStatus.CONFIRMED, TopicStatus.ALLOTTED] },
-      ...(deletedTopicIds.length > 0 ? { id: { notIn: deletedTopicIds } } : {}),
-    },
-    orderBy:
-      sortBy === 'SUPERVISOR'
-        ? [{ proposer: { name: 'asc' } }, { code: 'asc' }]
-        : { code: 'asc' },
-    include: {
-      proposer: {
-        select: { id: true, name: true, email: true, maxGroupLoad: true },
+  const [topics, registeredSupervisors] = await Promise.all([
+    prisma.topic.findMany({
+      where: {
+        status: { in: [TopicStatus.CONFIRMED, TopicStatus.ALLOTTED] },
+        ...(deletedTopicIds.length > 0 ? { id: { notIn: deletedTopicIds } } : {}),
       },
-      sdgs: {
-        include: { sdg: true },
+      orderBy:
+        sortBy === 'SUPERVISOR'
+          ? [{ proposer: { name: 'asc' } }, { code: 'asc' }]
+          : { code: 'asc' },
+      include: {
+        proposer: {
+          select: { id: true, name: true, email: true, maxGroupLoad: true },
+        },
+        sdgs: {
+          include: { sdg: true },
+        },
+        attributes: {
+          include: { attribute: true },
+        },
       },
-      attributes: {
-        include: { attribute: true },
+    }),
+    prisma.user.findMany({
+      where: {
+        role: { in: ['FACULTY', 'ADMIN'] },
+        active: true,
       },
-    },
-  });
+      select: {
+        id: true,
+        name: true,
+        maxGroupLoad: true,
+      },
+      orderBy: { name: 'asc' },
+    }),
+  ]);
 
+  // Seed map with ALL registered FACULTY & ADMIN users so even 0-topic supervisors are included
   const supervisorSummaryMap = new Map<string, CatalogueSupervisorSummary>();
+  for (const u of registeredSupervisors) {
+    supervisorSummaryMap.set(u.id, {
+      name: u.name,
+      capacity: u.maxGroupLoad ?? 2,
+      topicsCount: 0,
+    });
+  }
+
+  // Tally real confirmed/allotted topics per supervisor
   for (const t of topics) {
     const supId = t.proposer?.id || `name:${t.proposer?.name || 'Department Committee'}`;
     const supName = t.proposer?.name || 'Department Committee';
@@ -109,11 +139,13 @@ export async function getApprovedCatalogueData(
     }
   }
 
-  const supervisorSummary = Array.from(supervisorSummaryMap.values());
+  const supervisorSummary = Array.from(supervisorSummaryMap.values()).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
   const totalSubmittedCapacity = supervisorSummary.reduce((sum, s) => sum + s.capacity, 0);
   const submittedSupervisorsCount = supervisorSummary.length;
 
-  const rows: CatalogueTopicRow[] = topics.map((t) => {
+  const realRows: CatalogueTopicRow[] = topics.map((t) => {
     const supervisorName = t.proposer?.name || 'Department Committee';
     const supervisorCapacity = t.proposer ? (t.proposer.maxGroupLoad ?? 2) : null;
     const sdgList = t.sdgs.map((s) => `SDG ${s.sdgId} (${s.target || 'General'})`).join('; ');
@@ -146,12 +178,52 @@ export async function getApprovedCatalogueData(
         `${allAttrsStr || 'Baseline'}${poStr ? ` | POs: ${poStr}` : ''}`
       ),
       description: sanitizeCellForCsv(t.description || ''),
+      isPlaceholder: false,
     };
   });
 
+  // Minimum 2 project topics required per registered supervisor:
+  // - 0 submitted -> 2 placeholder entries
+  // - 1 submitted -> 1 placeholder entry (so supervisor appears twice total)
+  // - >= 2 submitted -> 0 placeholder entries
+  const placeholderRows: CatalogueTopicRow[] = [];
+  for (const sup of supervisorSummary) {
+    const needed = Math.max(0, 2 - sup.topicsCount);
+    for (let slot = 1; slot <= needed; slot++) {
+      const slotNumber = sup.topicsCount + slot;
+      placeholderRows.push({
+        code: `TBD-${slotNumber}`,
+        title: `Project Topic Not Submitted Yet (Minimum 2 Criterion — Slot ${slotNumber} of 2)`,
+        category: 'Pending',
+        source: 'Supervisor To Finalize',
+        supervisor: sanitizeCellForCsv(sup.name),
+        supervisorCapacity: sup.capacity,
+        domain: 'To Be Decided With Supervisor',
+        organization: 'HITK Department of ECE',
+        sdgs: 'To Be Mapped Upon Registration',
+        complexityWp: 'To Be Mapped Upon Registration',
+        description: `${sup.name} did not submit this project topic yet. Students allotted to ${sup.name} are advised to discuss with the supervisor, and the supervisor must register the finalized project topic on the portal.`,
+        isPlaceholder: true,
+      });
+    }
+  }
+
+  const combinedRows =
+    sortBy === 'SUPERVISOR'
+      ? [...realRows, ...placeholderRows].sort((a, b) => {
+          const cmp = a.supervisor.localeCompare(b.supervisor);
+          if (cmp !== 0) return cmp;
+          if (Boolean(a.isPlaceholder) !== Boolean(b.isPlaceholder)) {
+            return a.isPlaceholder ? 1 : -1;
+          }
+          return a.code.localeCompare(b.code);
+        })
+      : [...realRows, ...placeholderRows];
+
   return {
-    rows,
-    count: rows.length,
+    rows: combinedRows,
+    count: combinedRows.length,
+    realTopicsCount: realRows.length,
     batchId,
     totalSubmittedCapacity,
     submittedSupervisorsCount,
